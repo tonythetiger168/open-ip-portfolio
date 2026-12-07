@@ -38,6 +38,7 @@ scripts/gen_filelists.py     rebuilds sim/filelist_<P>.f from the Makefiles
 scripts/mut/run_mut.py       mutation testing of the testbenches (Icarus or the Verilator flow)
 docs/ip/                 one page per IP: ports, register map, coverage
 docs/spec/               design specs (issue #41): cycle-level timing + TB check map per IP
+agent/                   Open IP agent: MCP server, Claude API chat and tools to find / explain / integrate IPs
 docs/                    coverage closure, portfolio review, methodology notes
 gen_framework.py         original v1 generator (frozen: out of sync with rtl/ and tb/)
 setup_tools.sh           installs yosys and iverilog 13.0 if missing
@@ -393,6 +394,15 @@ bash scripts/cov/run_all.sh 4          # all 307 runs, 4 in parallel
 # standalone package workflow (core + wrapper, sim / syn / apb)
 unzip releases/open_ip_SAS.zip && cd open_ip_SAS && make sim
 ```
+
+## Open IP agent (智能體)
+
+[`agent/`](agent/README.md) is an AI agent for this repository. Ask it which IP fits a
+need, what an IP's ports, registers or timing are; it answers from `docs/` and `rtl/`,
+generates the SystemVerilog instantiation and a C register header, and runs the IP's
+own testbench. Use it from Claude Code (this repository ships `.mcp.json`, a subagent
+and a skill), from any MCP client (`python3 agent/mcp_server.py`, no dependencies),
+or as a terminal chat on the Claude API (`python3 agent/chat.py`).
 
 ## Verification status
 
