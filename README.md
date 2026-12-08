@@ -231,13 +231,13 @@ setup_tools.sh           installs yosys and iverilog 13.0 if missing
 |---|---|---|
 | AES-GCM (SP 800-38D, AES-128 / AES-256) | `make -f Makefile.AES_GCM sim` | [open_ip_AES_GCM.zip](releases/open_ip_AES_GCM.zip) |
 | CSE: AES-128 / AES-192 / AES-256 block cipher (FIPS-197; AES-256 for CNSA 2.0) | `make -f Makefile.CSE sim` | [open_ip_CSE.zip](releases/open_ip_CSE.zip) |
-| Crypto (Security Engine) | `make -f Makefile.Crypto___Security_Engine sim` | [open_ip_Crypto___Security_Engine.zip](releases/open_ip_Crypto___Security_Engine.zip) |
+| Crypto (Security Engine): SHA-256 / SHA-384 / SHA-512 and HMAC (FIPS 180-4; SHA-384 for CNSA 2.0) | `make -f Makefile.Crypto___Security_Engine sim` | [open_ip_Crypto___Security_Engine.zip](releases/open_ip_Crypto___Security_Engine.zip) |
 | LMS / HSS signature verifier (RFC 8554, SP 800-208 post-quantum firmware signing) | `make -f Makefile.LMS_Verify sim` | [open_ip_LMS_Verify.zip](releases/open_ip_LMS_Verify.zip) |
 | ML-DSA (FIPS 204 post-quantum signatures) | `make -f Makefile.ML_DSA sim` | [open_ip_ML_DSA.zip](releases/open_ip_ML_DSA.zip) |
 | ML-KEM (FIPS 203 post-quantum KEM) | `make -f Makefile.ML_KEM sim` | [open_ip_ML_KEM.zip](releases/open_ip_ML_KEM.zip) |
 | PCIe / CXL IDE (AES-256-GCM link encryption, TLPs and CXL.cachemem) | `make -f Makefile.PCIe_CXL_IDE sim` | [open_ip_PCIe_CXL_IDE.zip](releases/open_ip_PCIe_CXL_IDE.zip) |
 | Root of Trust (lifecycle, secure boot with SHA-256 digest or LMS / HSS post-quantum signature, DICE key) | `make -f Makefile.Root_of_Trust sim` | [open_ip_Root_of_Trust.zip](releases/open_ip_Root_of_Trust.zip) |
-| SHA-3 / SHAKE (FIPS 202 hash engine) | `make -f Makefile.SHA3 sim` | [open_ip_SHA3.zip](releases/open_ip_SHA3.zip) |
+| SHA-3 / SHAKE / cSHAKE (FIPS 202 and SP 800-185 hash engine; KMAC with host framing) | `make -f Makefile.SHA3 sim` | [open_ip_SHA3.zip](releases/open_ip_SHA3.zip) |
 | SPDM 1.2 / 1.4 responder (DSP0274 attestation with ML-DSA signatures; 1.4 ML-KEM KEY_EXCHANGE sessions, DSP0277 secured messages, IDE_KM key programming) | `make -f Makefile.SPDM sim` | [open_ip_SPDM.zip](releases/open_ip_SPDM.zip) |
 | TRNG (SP 800-90B health tests, SHA-256 conditioner) | `make -f Makefile.TRNG sim` | [open_ip_TRNG.zip](releases/open_ip_TRNG.zip) |
 
@@ -465,7 +465,7 @@ or as a terminal chat on the Claude API (`python3 agent/chat.py`).
   159-176 waived with execution proven by shadow-verified echo frames);
   waiver-adjusted closure remains 100%
 - Highlights: real AES (CSE: AES-128, -192 and -256 with NIST vectors; its AES-128 datapath is reused by HDCP 2.3);
-  real SHA-256+HMAC (Crypto, RFC 4231 vectors); parameterized serial bit
+  real SHA-256 / SHA-384 / SHA-512 + HMAC (Crypto, FIPS 180-4 and RFC 4231 vectors); parameterized serial bit
   rate (`BIT_CLKS`) on SAS/SATA/SDIO/UFS/SAS-4 with functional
   coverage at BIT_CLKS=4; `ram_style="block"` attributes on large memories
 - Known limitation: verification covers the open-source flow only

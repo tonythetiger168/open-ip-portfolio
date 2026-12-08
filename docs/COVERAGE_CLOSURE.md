@@ -59,8 +59,8 @@ S_TA, and S_SUM to S_IDLE) and one in RAPIDIO (E_RX to E_TX); the SoC
 subsystem IPs have their own list (see that section).
 
 Totals, summed from the 286 `score.json` files cited below: 114 line points
-out of 16598, 5171 toggle points out of 268642, and 3 FSM points out of 3031
-for the cores; 333 toggle points out of 143068 for the wrappers.
+out of 16651, 5240 toggle points out of 277500, and 3 FSM points out of 3031
+for the cores; 333 toggle points out of 143620 for the wrappers.
 
 Verilator leaves signals wider than 256 bits out of toggle coverage by
 default. An IP with wider buses (UCIe: 544-bit flits, Ethernet_RS_FEC:
@@ -104,10 +104,19 @@ core and wrapper runs, so those bits are scored too.
   Its 4 line exclusions are three defensive `default:` items and zeta
   index 0, which the NTT never uses. The wrapper excludes the same attempt
   counter bits (26 points).
-* The 10 SHA3 toggle exclusions are constant bits: the domain byte is
-  0x06 (SHA3) or 0x1F (SHAKE), so bits 1 and 2 never fall and bits 5-7
-  never rise; and bit 1 of the last rate lane (17, 16, 12, 8, 20 or 16) is
-  always clear.
+* The 11 SHA3 toggle exclusions (2.0) are constant bits: the domain byte
+  is 0x06 (SHA3), 0x1F (SHAKE) or 0x04 (cSHAKE), so bit 2 never falls and
+  bits 5-7 never rise; bit 1 of the last rate lane (17, 16, 12, 8, 20 or
+  16) is always clear; and bit 3 of the stored mode is 0, since a start
+  with mode 8-15 is refused and does not store it (the formal fa_state
+  property proves the stored mode is at most 7).
+* Crypto___Security_Engine 2.0: the 68 toggle exclusions are constant
+  bits of the size values that depend only on SHA-256 vs SHA-384 /
+  SHA-512: the low 32 bits of the word mask, the block size (64 / 128),
+  the length-field position (56 / 112), the HMAC outer length (96, 176,
+  192 bytes) and the last round (63 / 79). The run scores signals up to
+  1024 bits wide (`scripts/cov/flags/Crypto___Security_Engine.txt`), so
+  the message and key blocks and the digest are covered too.
 * CSE 2.0: the 35 toggle exclusions are constant bits of the key
   schedule control. Nk (4, 6, 8), Nr (10, 12, 14), the key word index
   (starts at Nk, steps by 4), i mod Nk (always even, below 8) and
@@ -208,7 +217,7 @@ buffer-address bits and the stop bit) and the two FSM arcs above
 | CXL | 194/194 | 3134/3134 | 6/6 | 8/8 | 472/472 | pass |
 | CXS_CCIX_Stream_Interface | 81/81 | 1244/1244 | 14/14 | 4/4 | 55/55 | pass |
 | C_PHY | 87/89 (+2 excl.) | 306/306 | 24/24 | 13/13 | 127/127 | pass |
-| Crypto___Security_Engine | 111/112 (+1 excl.) | 2982/2982 | 11/11 | 8/8 | 82/82 | pass |
+| Crypto___Security_Engine | 164/165 (+1 excl.) | 11768/11836 (+68 excl.) | 11/11 | 8/8 | 144/144 | pass |
 | DDR | 87/90 (+3 excl.) | 576/602 (+26 excl.) | 24/24 | 24/24 | 65/65 | pass |
 | DDR4 | 139/142 (+3 excl.) | 1520/1650 (+130 excl.) | 38/38 | 35/35 | 81/81 | pass |
 | DDR4_JEDEC_AXI | 150/150 | 4608/4736 (+128 excl.) | 19/19 | 55/55 | 174/174 | pass |
@@ -290,7 +299,7 @@ buffer-address bits and the stop bit) and the two FSM arcs above
 | SDIO | 92/93 (+1 excl.) | 1342/1342 | 30/30 | 5/5 | 67/67 | pass |
 | SENT | 136/136 | 1304/1304 | 27/27 | 12/12 | 101/101 | pass |
 | SGMII | 216/216 | 662/662 | 76/76 | 17/17 | 49/49 | pass |
-| SHA3 | 65/65 | 6872/6882 (+10 excl.) | 21/21 | 11/11 | 87/87 | pass |
+| SHA3 | 65/65 | 6875/6886 (+11 excl.) | 21/21 | 11/11 | 109/109 | pass |
 | SMBus | 143/143 | 464/464 | n/a | 14/14 | 37/37 | pass |
 | SPDM | 946/946 | 28135/28490 (+355 excl.) | 65/65 | 54/54 | 147/147 | pass |
 | SPI | 17/17 | 108/108 | n/a | 5/5 | 46/46 | pass |
@@ -322,7 +331,7 @@ buffer-address bits and the stop bit) and the two FSM arcs above
 | eUSB2 | 107/108 (+1 excl.) | 394/394 | 16/16 | 6/6 | 74/74 | pass |
 | xSPI | 83/83 | 810/810 | 15/15 | 9/9 | 60/60 | pass |
 
-Totals: line 16484/16598 (+114 excluded), toggle 263471/268642 (+5171 excluded), fsm 3028/3031 (+3 excluded), sva 1824/1824, functional 13143/13143.
+Totals: line 16537/16651 (+114 excluded), toggle 272260/277500 (+5240 excluded), fsm 3028/3031 (+3 excluded), sva 1824/1824, functional 13227/13227.
 
 For the IPs rebuilt last (UniPro, DisplayPort2, SAS-4, SATA, the clone
 rewrites and the memory family), the checker was also tested with deliberate
@@ -367,7 +376,7 @@ machine, so FSM is n/a.
 | CXL_apb | 34/34 | 1132/1132 | n/a | 12/12 | 83/83 | pass |
 | CXS_CCIX_Stream_Interface_apb | 38/38 | 1334/1334 | n/a | 14/14 | 59/59 | pass |
 | C_PHY_apb | 33/33 | 616/616 | n/a | 11/11 | 64/64 | pass |
-| Crypto___Security_Engine_apb | 57/57 | 2036/2036 | n/a | 22/22 | 68/68 | pass |
+| Crypto___Security_Engine_apb | 65/65 | 2584/2584 | n/a | 23/23 | 84/84 | pass |
 | DDR4_JEDEC_AXI_apb | 26/26 | 1560/1580 (+20 excl.) | n/a | 7/7 | 37/37 | pass |
 | DDR4_apb | 37/37 | 1074/1082 (+8 excl.) | n/a | 11/11 | 50/50 | pass |
 | DDR5_apb | 33/33 | 830/842 (+12 excl.) | n/a | 11/11 | 42/42 | pass |
@@ -449,7 +458,7 @@ machine, so FSM is n/a.
 | SD_apb | 19/19 | 404/404 | n/a | 7/7 | 23/23 | pass |
 | SENT_apb | 50/50 | 1252/1252 | n/a | 26/26 | 104/104 | pass |
 | SGMII_apb | 26/26 | 616/616 | n/a | 11/11 | 40/40 | pass |
-| SHA3_apb | 44/44 | 1006/1006 | n/a | 15/15 | 66/66 | pass |
+| SHA3_apb | 44/44 | 1010/1010 | n/a | 15/15 | 66/66 | pass |
 | SMBus_apb | 26/26 | 558/558 | n/a | 9/9 | 40/40 | pass |
 | SPDM_apb | 87/87 | 4218/4224 (+6 excl.) | n/a | 39/39 | 115/115 | pass |
 | SPI_apb | 21/21 | 440/440 | n/a | 11/11 | 28/28 | pass |
@@ -481,7 +490,7 @@ machine, so FSM is n/a.
 | eUSB2_apb | 20/20 | 406/406 | n/a | 7/7 | 25/25 | pass |
 | xSPI_apb | 20/20 | 472/472 | n/a | 7/7 | 33/33 | pass |
 
-Totals: line 4972/4972, toggle 142735/143068 (+333 excluded), fsm 0/0, sva 1842/1842, functional 7604/7604.
+Totals: line 4980/4980, toggle 143287/143620 (+333 excluded), fsm 0/0, sva 1843/1843, functional 7620/7620.
 
 ## SoC subsystem IPs
 

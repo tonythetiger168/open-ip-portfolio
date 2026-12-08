@@ -33,8 +33,8 @@ not a timing sign-off.
 | ML-DSA 1.0 | clean | 100% / 100% | 40 sampled: 35 killed, 5 equivalent (8 equivalent listed) | exhaustive arithmetic: pass (see below) | 135.6 kGE logic (3874 flip-flops) + 503 kbit RAM | 59 gate levels |
 | Ethernet RS-FEC 1.0 | clean | 100% / 100% | 40/40 killed (6 equivalent listed) | exhaustive arithmetic: pass (see below) | 366.9 kGE (3661 flip-flops) | 82 gate levels |
 | Ethernet PCS 1.0 | clean | 100% / 100% | 40/40 killed (3 equivalent listed) | exhaustive functions and gearboxes: pass (see below) | 63.4 kGE (2773 flip-flops) + 2 RS-FEC cores | 40 gate levels (82 in the RS-FEC) |
-| Root of Trust 1.1 | clean | 100% / 100% | ROTMUT | bounded proof, 14 properties, depth 24 (LMS engine cut, see below) | 30.7 kGE (2274 flip-flops) + 1 LMS_Verify core | 74 gate levels (76 in the LMS_Verify) |
-| LMS / HSS verifier 1.0 | clean | 100% / 100% | LMSMUT | none (see below) | 68.1 kGE (4316 flip-flops) | 76 gate levels |
+| Root of Trust 1.1 | clean | 100% / 100% | 24 sampled: 23 killed, 1 equivalent (2 equivalent listed) | bounded proof, 14 properties, depth 24 (LMS engine cut, see below) | 30.7 kGE (2274 flip-flops) + 1 LMS_Verify core | 74 gate levels (76 in the LMS_Verify) |
+| LMS / HSS verifier 1.0 | clean | 100% / 100% | 24 sampled: 23 killed, 1 equivalent (4 equivalent listed) | none (see below) | 68.1 kGE (4316 flip-flops) | 76 gate levels |
 | SHA-3 1.0 | clean | 100% / 100% | 32/32 killed (every site; none equivalent) | bounded proof, 7 properties, depth 30, and k-induction (any depth) | 51.4 kGE (1620 flip-flops) | 20 gate levels |
 | AES-GCM 1.0 | clean | 100% / 100% | 40/40 killed (6 equivalent listed) | bounded proof, 12 properties, depth 24 (reduced AES, see below) | 49.9 kGE (1619 flip-flops) | 56 gate levels |
 | TRNG 1.0 | clean | 100% / 100% | 40/40 killed, Icarus flow (13 equivalent listed) | bounded proof, 7 properties, depth 20 | 21.4 kGE (1431 flip-flops) | 74 gate levels |
@@ -319,6 +319,18 @@ Changes made for this bar:
   with the reference model. The APB wrapper test found a test deadlock: a
   KEY_EXCHANGE response starts before the signing randomness is taken,
   so the test now gives random words while it reads the response.
+- CNSA 2.0 block upgrades (2.0 of each; the register maps gain fields, so
+  the ID major version changes):
+  - CSE 2.0 adds AES-192 and AES-256 (CTRL.key_len, KEY0..KEY7) to
+    AES-128, checked with the FIPS-197 appendix C and SP 800-38A vectors;
+  - Crypto (Security Engine) 2.0 adds SHA-384 and SHA-512, with HMAC, to
+    SHA-256 (CTRL.alg), and messages up to 128 bytes, checked with 45
+    FIPS 180-4 / RFC 4231 vectors and Python `hashlib` / `hmac`;
+  - SHA-3 2.0 adds cSHAKE128 and cSHAKE256 (SP 800-185; modes 6 and 7,
+    reserved modes now 8-15). KMAC, TupleHash and ParallelHash are cSHAKE
+    with input the host frames. The vectors come from a Python SP 800-185
+    model that `gen_vec.py` checks against `hashlib` and the NIST sample
+    values each time.
 - TRNG 1.0 is new: an SP 800-90B noise source with repetition count and
   adaptive proportion tests, a start-up test and SHA-256 conditioning, to
   seed the Root of Trust and a DRBG later. Mutation testing (Icarus flow:

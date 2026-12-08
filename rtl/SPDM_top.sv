@@ -1373,7 +1373,7 @@ module SPDM_th (
   wire         full = nb == 4'd8;
   wire         in_valid = full || finp;
   /* verilator lint_off PINCONNECTEMPTY */
-  SHA3_top u_sha3 (.clk(clk), .rst_n(rst_n), .start(start || wipe), .mode(wipe ? 3'd7 : 3'd2),
+  SHA3_top u_sha3 (.clk(clk), .rst_n(rst_n), .start(start || wipe), .mode(wipe ? 4'd15 : 4'd2),
                    .in_valid(in_valid), .in_data(lane), .in_bytes(nb), .in_last(finp && !full),
                    .in_ready(in_ready), .out_valid(out_valid), .out_data(out_data), .out_last(out_last),
                    .out_ready(rd), .busy(), .done(), .err());

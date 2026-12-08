@@ -1,1 +1,7 @@
 LINE \| default: cs <= S_IDLE;            // unused encodings # defensive recovery for the 3 unused encodings of the 5-state 3-bit FSM; unreachable
+TOGGLE Crypto___Security_Engine_top\.mask\[([0-9]|[12][0-9]|3[01])\]:1->0 # constant 1: the low 32 bits of the word mask are set for every algorithm (only bits 63:32 depend on SHA-256 vs SHA-384 / SHA-512)
+TOGGLE Crypto___Security_Engine_top\.bsz\[[0-5]\]: # the block size is 64 or 128 bytes: bits 0-5 are always 0
+TOGGLE Crypto___Security_Engine_top\.lpos\[(0|1|2|7)\]: # the length field starts at byte 56 or 112: bits 0-2 and 7 are always 0
+TOGGLE Crypto___Security_Engine_top\.lpos\[(4|5)\]:1->0 # the length field starts at byte 56 or 112: bits 4 and 5 are always 1
+TOGGLE Crypto___Security_Engine_top\.obytes\[(0|1|2|3|8)\]: # the HMAC outer message is 96, 176 or 192 bytes: bits 0-3 and 8 are always 0
+TOGGLE Crypto___Security_Engine_top\.rlast\[[0-3]\]:1->0 # the last round is 63 or 79: bits 0-3 are always 1

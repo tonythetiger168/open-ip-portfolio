@@ -369,7 +369,7 @@ module SPDM_tb;
       $display("%t directed: busy %b st %0d drain %b conn %0d rq_ready %b rs_valid %b", $time, busy,
                u_dut.st, u_dut.drain, conn, rq_ready, rs_valid);
     // a command while a request is received or answered is refused
-    @(negedge clk); rq_valid = 1'b1; rq_data = 8'h10; rq_last = 1'b0;
+    @(negedge clk); rq_sec = 1'b0; rq_valid = 1'b1; rq_data = 8'h10; rq_last = 1'b0;
     @(negedge clk); rq_data = 8'h84;
     c0 = n_cmderr;
     kg_start = 1'b1; @(negedge clk); kg_start = 1'b0; pk_open = 1'b1; rq_data = 8'h00;
@@ -381,14 +381,14 @@ module SPDM_tb;
     if (!l) fail("VERSION length");
     cyc(2);
     // a request is held off while a command is given in the same clock
-    @(negedge clk); rq_valid = 1'b1; rq_data = 8'h10; pk_open = 1'b1;
+    @(negedge clk); rq_sec = 1'b0; rq_valid = 1'b1; rq_data = 8'h10; pk_open = 1'b1;
     #1 if (rq_ready) fail("request taken with a command");
     @(negedge clk); pk_open = 1'b0; rq_valid = 1'b0;
     cyc(3);
     // clr when idle, and clr while KeyGen is pending a clr already
     pulse_clr; cyc(2); wait_idle(10000);
     // reset in the middle of a request
-    @(negedge clk); rq_valid = 1'b1; rq_data = 8'h12; rq_last = 1'b0;
+    @(negedge clk); rq_sec = 1'b0; rq_valid = 1'b1; rq_data = 8'h12; rq_last = 1'b0;
     @(negedge clk); rq_valid = 1'b0;
     cyc(2);
     rst_n = 1'b0; cyc(2); rst_n = 1'b1; cyc(2);

@@ -5,8 +5,9 @@
 //    constants come from the rc(t) LFSR (algorithm 5), the rho offsets from
 //    the (x, y) -> (y, 2x + 3y) walk, pi and chi from their definitions;
 //  * absorbs every accepted word (deciding itself which words are legal),
-//    pads the message with the domain bits and pad10*1 and computes the
-//    whole expected output stream, one rate block at a time;
+//    pads the message with the domain bits (SHA-3 01, SHAKE 1111, cSHAKE 00)
+//    and pad10*1 and computes the whole expected output stream, one rate
+//    block at a time;
 //  * knows the clock count of every permutation (24 clocks, plus one for a
 //    padding-only lane) and so predicts in_ready, out_valid, out_last,
 //    busy, done and err on every clock;
@@ -15,7 +16,7 @@
 module SHA3_sva (
   input logic          clk, rst_n,
   input logic          start,
-  input logic [2:0]    mode,
+  input logic [3:0]    mode,
   input logic          in_valid,
   input logic [63:0]   in_data,
   input logic [3:0]    in_bytes,
@@ -83,13 +84,13 @@ module SHA3_sva (
   endfunction
 
   // ---------------- sponge model ----------------
-  function automatic int rate_b(input logic [2:0] m);   // rate in bytes
+  function automatic int rate_b(input logic [3:0] m);   // rate in bytes
     case (m)
-      3'd0: return 144; 3'd1: return 136; 3'd2: return 104; 3'd3: return 72; 3'd4: return 168; default: return 136;
+      4'd0: return 144; 4'd1: return 136; 4'd2: return 104; 4'd3: return 72; 4'd4, 4'd6: return 168; default: return 136;
     endcase
   endfunction
   logic [1599:0] m_s;          // model state
-  logic [2:0]    m_md;
+  logic [3:0]    m_md;   // modes 4..7 are XOF (m_md[2]); 6, 7 are cSHAKE (m_md[1])
   bit            m_abs, m_sqz; // absorbing / squeezing (busy = either)
   int            m_pos;        // absorb or squeeze position in lanes
   int            m_wait;       // clocks until the core is ready again
@@ -114,7 +115,7 @@ module SHA3_sva (
         if (abs && m_wait > 0) v_sperm <= 1; else if (abs) v_sabs <= 1;
         if (sqz) v_ssqz <= 1;
         s = '0; pos = 0; w = 0; ow = 0; sqz = 0;
-        if (mode <= 3'd5) begin abs = 1; m_md <= mode; end
+        if (mode <= 4'd7) begin abs = 1; m_md <= mode; end
         else begin abs = 0; m_err_n <= 1; if (m_abs || m_sqz) v_wipe <= 1; end
       end else if (abs && m_wait == 0 && in_valid) begin
         r = rate_b(m_md) / 8;
@@ -136,7 +137,7 @@ module SHA3_sva (
             end
             if (in_bytes == 4'd0) v_zero_last <= 1;
             if (pos == r - 1) v_padlane <= 1;
-            s[64 * pos + 8 * (int'(in_bytes) % 8) +: 8] ^= m_md[2] ? 8'h1F : 8'h06;
+            s[64 * pos + 8 * (int'(in_bytes) % 8) +: 8] ^= !m_md[2] ? 8'h06 : m_md[1] ? 8'h04 : 8'h1F;
             s[64 * (r - 1) + 56 +: 8] ^= 8'h80;
             s = keccak_f(s);
             pos = 0; w = 24 + padw; abs = 0; sqz = 1;
@@ -145,7 +146,7 @@ module SHA3_sva (
       end else if (sqz && m_wait == 0 && out_ready) begin
         r = rate_b(m_md) / 8;
         ow++;
-        if (!m_md[2] && pos == ((m_md == 3'd2) ? 5 : (m_md == 3'd3) ? 7 : 3)) begin
+        if (!m_md[2] && pos == ((m_md == 4'd2) ? 5 : (m_md == 4'd3) ? 7 : 3)) begin
           sqz = 0; s = '0; m_done_n <= 1; c_ow <= -1;
         end else begin
           pos++;
@@ -157,8 +158,8 @@ module SHA3_sva (
       m_s <= s; m_pos <= pos; m_wait <= w; m_abs <= abs; m_sqz <= sqz; m_ow <= ow;
     end
   end
-  wire        e_last = m_sqz && !m_md[2] && (m_pos == ((m_md == 3'd2) ? 5 : (m_md == 3'd3) ? 7 : 3));
-  wire [63:0] e_data = (e_last && m_md == 3'd0) ? {32'h0, m_s[64 * m_pos +: 32]} : m_s[64 * m_pos +: 64];
+  wire        e_last = m_sqz && !m_md[2] && (m_pos == ((m_md == 4'd2) ? 5 : (m_md == 4'd3) ? 7 : 3));
+  wire [63:0] e_data = (e_last && m_md == 4'd0) ? {32'h0, m_s[64 * m_pos +: 32]} : m_s[64 * m_pos +: 64];
 
   // ---------------- assertions ----------------
   `SVA_INV(a_in_ready, in_ready == (m_abs && m_wait == 0))
@@ -176,18 +177,20 @@ module SHA3_sva (
   // ---------------- functional coverage ----------------
   covergroup cg_sha3 @(negedge clk);
     option.per_instance = 1;
-    cp_mode: coverpoint c_mode iff (c_mode >= 0) { bins m[] = {[0:5]}; }
+    cp_mode: coverpoint c_mode iff (c_mode >= 0) { bins m[] = {[0:7]}; }
     // valid bytes of the last word (8: a full last word, 0: an empty one)
     cp_tail: coverpoint c_tb iff (c_mode >= 0) { bins b[] = {[0:8]}; }
     x_mode_tail: cross cp_mode, cp_tail;
   endgroup
   cg_sha3 u_cg_sha3 = new;
-  `FC(sha3_224_done, done && m_md == 3'd0)
-  `FC(sha3_256_done, done && m_md == 3'd1)
-  `FC(sha3_384_done, done && m_md == 3'd2)
-  `FC(sha3_512_done, done && m_md == 3'd3)
-  `FC(shake128_block2, v_xofblk && m_md == 3'd4 && out_valid)
-  `FC(shake256_block2, v_xofblk && m_md == 3'd5 && out_valid)
+  `FC(sha3_224_done, done && m_md == 4'd0)
+  `FC(sha3_256_done, done && m_md == 4'd1)
+  `FC(sha3_384_done, done && m_md == 4'd2)
+  `FC(sha3_512_done, done && m_md == 4'd3)
+  `FC(shake128_block2, v_xofblk && m_md == 4'd4 && out_valid)
+  `FC(shake256_block2, v_xofblk && m_md == 4'd5 && out_valid)
+  `FC(cshake128_block2, v_xofblk && m_md == 4'd6 && out_valid)
+  `FC(cshake256_block2, v_xofblk && m_md == 4'd7 && out_valid)
   `FC(multi_block_message, v_multi)
   `FC(padding_in_last_lane, v_padlane)
   `FC(full_block_then_pad_block, v_fullend)

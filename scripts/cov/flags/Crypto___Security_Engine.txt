@@ -1,0 +1,2 @@
+# the 1024-bit message and key blocks and the 512-bit digest: score their toggles too
+--coverage-max-width 1024

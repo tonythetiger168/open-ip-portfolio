@@ -17,7 +17,7 @@ module Crypto___Security_Engine_apb_tb;
   Crypto___Security_Engine_apb dut (.*);
   always #5 PCLK = ~PCLK;
 
-  localparam logic [31:0] ID_VALUE = 32'h53480200;
+  localparam logic [31:0] ID_VALUE = 32'h53480300;
   localparam logic [11:0] A_ID = 12'h000;
   localparam logic [11:0] A_IRQ_STATUS = 12'h004;
   localparam logic [11:0] A_IRQ_ENABLE = 12'h008;
@@ -41,7 +41,15 @@ module Crypto___Security_Engine_apb_tb;
   localparam logic [11:0] A_DIGEST5 = 12'h050;
   localparam logic [11:0] A_DIGEST6 = 12'h054;
   localparam logic [11:0] A_DIGEST7 = 12'h058;
-  localparam logic [11:0] A_STATUS = 12'h05C;
+  localparam logic [11:0] A_DIGEST8 = 12'h05C;
+  localparam logic [11:0] A_DIGEST9 = 12'h060;
+  localparam logic [11:0] A_DIGEST10 = 12'h064;
+  localparam logic [11:0] A_DIGEST11 = 12'h068;
+  localparam logic [11:0] A_DIGEST12 = 12'h06C;
+  localparam logic [11:0] A_DIGEST13 = 12'h070;
+  localparam logic [11:0] A_DIGEST14 = 12'h074;
+  localparam logic [11:0] A_DIGEST15 = 12'h078;
+  localparam logic [11:0] A_STATUS = 12'h07C;
   localparam int IRQ_DONE = 0;
   localparam int IRQ_PROTOCOL = 1;
   localparam logic [31:0] IRQ_ALL = 32'h3;
@@ -158,7 +166,7 @@ module Crypto___Security_Engine_apb_tb;
     rw_test(A_KEY1, 32'hFFFFFFFF, 32'h0);
     rw_test(A_KEY2, 32'hFFFFFFFF, 32'h0);
     rw_test(A_KEY3, 32'hFFFFFFFF, 32'h0);
-    rw_test(A_CTRL, 32'hFFF, 32'h0);
+    rw_test(A_CTRL, 32'h1FFFF, 32'h0);
     wr(A_DIGEST0, 32'hFFFF_FFFF);                     // read-only: ignored
     wr(A_DIGEST1, 32'hFFFF_FFFF);                     // read-only: ignored
     wr(A_DIGEST2, 32'hFFFF_FFFF);                     // read-only: ignored
@@ -167,6 +175,14 @@ module Crypto___Security_Engine_apb_tb;
     wr(A_DIGEST5, 32'hFFFF_FFFF);                     // read-only: ignored
     wr(A_DIGEST6, 32'hFFFF_FFFF);                     // read-only: ignored
     wr(A_DIGEST7, 32'hFFFF_FFFF);                     // read-only: ignored
+    wr(A_DIGEST8, 32'hFFFF_FFFF);                     // read-only: ignored
+    wr(A_DIGEST9, 32'hFFFF_FFFF);                     // read-only: ignored
+    wr(A_DIGEST10, 32'hFFFF_FFFF);                     // read-only: ignored
+    wr(A_DIGEST11, 32'hFFFF_FFFF);                     // read-only: ignored
+    wr(A_DIGEST12, 32'hFFFF_FFFF);                     // read-only: ignored
+    wr(A_DIGEST13, 32'hFFFF_FFFF);                     // read-only: ignored
+    wr(A_DIGEST14, 32'hFFFF_FFFF);                     // read-only: ignored
+    wr(A_DIGEST15, 32'hFFFF_FFFF);                     // read-only: ignored
     wr(A_STATUS, 32'hFFFF_FFFF);                     // read-only: ignored
     // unmapped and misaligned: PSLVERR, read data 0, no side effects
     wr(A_SCRATCH, 32'h5A5A_A5A5);
@@ -175,7 +191,6 @@ module Crypto___Security_Engine_apb_tb;
     bad(0, 12'h003); bad(1, 12'h003);
     bad(0, 12'h011); bad(1, 12'h011);
     bad(0, 12'h013); bad(1, 12'h013);
-    bad(0, 12'h060); bad(1, 12'h060);
     bad(0, 12'h080); bad(1, 12'h080);
     bad(0, 12'h100); bad(1, 12'h100);
     bad(0, 12'h200); bad(1, 12'h200);
