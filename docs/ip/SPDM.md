@@ -1,85 +1,120 @@
-# SPDM 1.2 responder (DMTF DSP0274): device attestation in hardware with VERSION / CAPABILITIES / ALGORITHMS, DIGESTS, CERTIFICATE, CHALLENGE_AUTH and MEASUREMENTS, SHA3-384 transcripts on three SHA-3 engines and ML-DSA-44 / 65 / 87 signatures on an ML-DSA engine
+# SPDM 1.2 / 1.4 responder (DMTF DSP0274, DSP0277): device attestation and ML-KEM key exchange in hardware, with VERSION / CAPABILITIES / ALGORITHMS, DIGESTS, CERTIFICATE, CHALLENGE_AUTH and MEASUREMENTS, KEY_EXCHANGE / FINISH / END_SESSION, AES-256-GCM secured messages and IDE_KM key programming, SHA3-384 transcripts and key schedule, ML-DSA-44 / 65 / 87 signatures and ML-KEM-512 / 768 / 1024
 
-Protocol IP `SPDM`, version 1.0. Apache-2.0.
+Protocol IP `SPDM`, version 2.0. Apache-2.0.
 
 | Item | Value |
 |---|---|
 | Core | `SPDM_top` (`rtl/SPDM_top.sv`) |
 | Register interface | APB4 slave `SPDM_apb`, 32-bit data, 12-bit byte address, zero wait states |
 | Clock, reset | PCLK (rising edge), PRESETN (active low, asynchronous) |
-| ID register | 0x53640100 (code 0x5364, version 1.0) |
-| Registers | 25 words, 0x000 to 0x060 |
-| Interrupts | 7 sources into one level-high `irq` |
+| ID register | 0x53640200 (code 0x5364, version 2.0) |
+| Registers | 31 words, 0x000 to 0x078 |
+| Interrupts | 8 sources into one level-high `irq` |
 | Data streams | STORE (to the core), PK (from the core), RN (to the core) |
-| Protocol pins | 10 pass-through |
+| Protocol pins | 20 pass-through |
 
 ## Overview
 
-SPDM_top v1.0: hardware SPDM 1.2 responder (DMTF DSP0274 Security Protocol and Data Model): device attestation with a post-quantum ML-DSA identity key, built on three SHA3_top engines (SHA3-384 transcripts) and one ML_DSA_top engine (KeyGen and Sign). Message formats follow the public DSP0274 1.2 text; the asymmetric algorithm is selected through an ExtAsym entry whose 32-bit value is a configuration input (asym_id), since SPDM 1.2 has no ML-DSA code point. Not claimed to be interoperable with a given requester stack.
+SPDM_top v2.0: hardware SPDM responder (DMTF DSP0274 Security Protocol and Data Model) for versions 1.2 and 1.4, with a post-quantum identity key (ML-DSA, FIPS 204) and, at 1.4, post-quantum secure sessions: ML-KEM (FIPS 203) KEY_EXCHANGE, the SPDM key schedule over HMAC-SHA3-384, DSP0277 secured messages with AES-256-GCM, and PCIe IDE key programming (IDE_KM) that drives an IDE engine's key port (PCIe_CXL_IDE km_*). Message formats follow the public DSP0274 / DSP0277 / PCIe IDE_KM layouts as found in DMTF libspdm (used only as a reading reference); not claimed to be interoperable with a given requester stack.
 
 - Transport: one request at a time on a byte stream (rq_*, rq_last on
 the last byte; from a DOE mailbox or an MCTP / SPDM-over-x binding),
-the response on a byte stream (rs_*, rs_last). rq_ready is low while a
-request is answered. Requests of more than RQ_MAX = 128 bytes are
-drained and answered with ERROR InvalidRequest.
-- Requests: GET_VERSION (VERSION 1.2), GET_CAPABILITIES (CERT_CAP,
-CHAL_CAP, MEAS_CAP with signature), NEGOTIATE_ALGORITHMS (BaseHash
-SHA3-384, ExtAsym asym_id, DMTF measurements with SHA3-384), and after
-them GET_DIGESTS, GET_CERTIFICATE, CHALLENGE and GET_MEASUREMENTS. Any
-other code gets ERROR UnsupportedRequest. Errors: InvalidRequest (0x01,
-bad length or field), UnexpectedRequest (0x04, out of order, or no
-common hash / asymmetric algorithm), UnsupportedRequest (0x07, data =
-request code), ResponseTooLarge (0x0D, more than the requester's
-DataTransferSize), VersionMismatch (0x41). An ERROR leaves the
-connection state and the transcripts unchanged.
-- Slot 0 only: the certificate chain (the DSP0274 format: length,
-reserved, root hash, DER certificates) is written by the host into the
-chain store (st_sel = 0) and has cc_len bytes; slot 0 is provisioned
-when cc_len != 0 and a key pair is present. DIGESTS returns SHA3-384 of
-the chain, computed by the third SHA3 engine at every GET_DIGESTS and
-CHALLENGE.
-- Measurements: NM indices (1..NM); index i + 1 is present when m_en[i];
-its value is a 48-byte digest written by the host into the measurement
-store (st_sel = 1, words 12 i .. 12 i + 11) with the DMTF value type
-m_type[8i +: 8]; m_tcb[i] puts it into the TCB measurement summary hash.
-A measurement block is 55 bytes: index, 0x01, size 51, type, size 48,
-digest.
-- Transcripts (DSP0274 1.2, SHA3-384): M1 = VCA || GET_DIGESTS, DIGESTS,
-GET_CERTIFICATE, CERTIFICATE ... || CHALLENGE || CHALLENGE_AUTH up to
-the signature; L1 = VCA || GET_MEASUREMENTS, MEASUREMENTS ... up to the
-signature. VCA (GET_VERSION .. ALGORITHMS, at most 256 bytes) is kept
-so that each transcript restarts with it after it has been signed.
-- Signature: ML-DSA (FIPS 204, pure, empty context) of the combined SPDM
-prefix ("dmtf-spdm-v1.2.*" four times, zero padding, the context string
-"responder-challenge_auth signing" or "responder-measurements signing")
-followed by the transcript hash; the signing randomness rnd and the
-responder nonces come from the random word stream (rn_*, e.g. a TRNG).
+the response on a byte stream (rs_*, rs_last). rq_sec, valid with the
+first byte, marks a secured message (a DOE "secured SPDM" object): the
+request is then a DSP0277 record and the response is one too (rs_sec).
+A record that names no open session is dropped without a response
+(rsp_drop). rq_ready is low while a request is answered. Plain requests
+of more than RQ_MAX = 128 bytes are drained and answered with ERROR
+InvalidRequest, except a 1.4 KEY_EXCHANGE, whose encapsulation key
+streams into the ML-KEM engine.
+- Versions: VERSION offers 1.2 and 1.4; GET_CAPABILITIES picks one.
+1.2: the asymmetric algorithm is an ExtAsym entry whose 32-bit value is
+a configuration input (asym_id), since SPDM 1.2 has no ML-DSA code
+point. 1.4: PQCAsymAlgo (bit 0 ML-DSA-44, 1 -65, 2 -87), the algorithm
+structure tables answered one for one (AEAD AES-256-GCM, key schedule
+SPDM, KEM ML-KEM-512 / -768 / -1024 as enabled by kem_en, the largest
+common one), DIGESTS with the supported slot mask, the RequesterContext
+of CHALLENGE / GET_MEASUREMENTS echoed before the signature, the
+"dmtf-spdm-v1.4.*" signing prefix, GET_CERTIFICATE SlotSizeRequested.
+- Requests: GET_VERSION, GET_CAPABILITIES (CERT_CAP, CHAL_CAP, MEAS_CAP
+with signature; at 1.4 also ENCRYPT_CAP, MAC_CAP, KEY_EX_CAP),
+NEGOTIATE_ALGORITHMS (BaseHash SHA3-384, DMTF measurements with
+SHA3-384), then GET_DIGESTS, GET_CERTIFICATE, CHALLENGE,
+GET_MEASUREMENTS and (1.4) KEY_EXCHANGE. In a session: FINISH (the
+handshake), then END_SESSION and VENDOR_DEFINED_REQUEST with the PCI-SIG
+IDE_KM protocol (QUERY, KEY_PROG, K_SET_GO, K_SET_STOP). Errors:
+InvalidRequest (0x01), Unspecified (0x05, encapsulation key fails the
+FIPS 203 modulus check), DecryptError (0x06), UnexpectedRequest (0x04),
+UnsupportedRequest (0x07, data = request code), SessionLimitExceeded
+(0x0A), SessionRequired (0x0B, a session request sent plain),
+ResponseTooLarge (0x0D), VersionMismatch (0x41). An ERROR leaves the
+connection state and the transcripts unchanged (DecryptError ends the
+session).
+- Slot 0 only: the certificate chain (the DSP0274 format) is written by
+the host into the chain store (st_sel = 0) and has cc_len bytes; slot 0
+is provisioned when cc_len != 0 and a key pair is present.
+- Measurements: NM indices; index i + 1 is present when m_en[i]; its value
+is a 48-byte digest in the measurement store (st_sel = 1, words 12 i ..
+12 i + 11) with the DMTF value type m_type[8i +: 8]; m_tcb[i] puts it
+into the TCB measurement summary hash. A block is 55 bytes.
+- Transcripts (SHA3-384): M1 = VCA || GET_DIGESTS ... CHALLENGE_AUTH up
+to the signature, L1 = VCA || GET_MEASUREMENTS ... up to the signature
+(two SPDM_th engines, and a third for the chain and summary hashes);
+the session transcript VCA || Hash(chain) || KEY_EXCHANGE || ... is a
+byte sponge with a saved state (SPDM_kc), forked for the signature
+hash, TH1, the FINISH verify hash and TH2.
+- Signature: ML-DSA (pure, empty context) of the combined SPDM prefix
+and context string followed by the transcript hash; the signing
+randomness, nonces, the ML-KEM m and the RspSessionID come from the
+random word stream (rn_*, e.g. a TRNG).
+- KEY_EXCHANGE (1.4): the requester's encapsulation key goes into the
+ML-KEM engine (and is checked); Encaps gives the ciphertext and the
+shared secret. KEY_EXCHANGE_RSP carries the ciphertext, the optional
+measurement summary, the secured message version selection (opaque
+data format 1, DSP0277 1.0 / 1.1 / 1.2 offered), the signature
+(context "responder-key_exchange_rsp signing") and ResponderVerifyData.
+The handshake is encrypted (no HANDSHAKE_IN_THE_CLEAR): FINISH and
+FINISH_RSP are secured messages with the handshake keys, then the
+application keys hold until END_SESSION, a DecryptError, GET_VERSION
+or clr. One session at a time.
+- Secured messages (DSP0277, PCI DOE binding): SessionID (4) | Length (2)
+| AES-256-GCM(AppDataLength (2) | message) | MAC (16), IV = salt XOR the
+64-bit sequence number (little-endian). Messages in a session are at
+most 128 bytes (larger records fail).
+- IDE_KM: KEY_PROG / K_SET_GO / K_SET_STOP for port 0 and a stream whose
+Stream ID is one of ide_sid (4 streams) pulse km_prog / km_go / km_stop
+with km_dir (1 receive: the IDE_KM RX direction), km_sid (stream
+index), km_ks, km_sub and km_key (the key bytes as received, byte 0 in
+km_key[255:248]); QUERY_RESP returns the four words of ide_q.
 - Key: kg_start runs ML-DSA KeyGen (parameter set pset) from a 32-byte
 seed (kg_sel = 0 the seed input, 1 the sideload port, e.g. a DICE CDI
 from Root_of_Trust); the seed is wiped from the engine afterwards. The
 private key never leaves ML_DSA_top; pk_open streams the public key out
-(pk_*) for a certificate request. clr aborts what is running (after the
-ML-DSA operation in progress), wipes the private key, the seed and the
-nonces, ends the connection, and drops the rest of a request being
-received.
-Not implemented: sessions (KEY_EXCHANGE, PSK, secured messages, so IDE
-key programming over a session needs firmware), mutual authentication,
-slots 1-7, chunking (CHUNK_SEND / CHUNK_GET), SPDM 1.0 / 1.1 / 1.3,
-RESPOND_IF_READY, opaque data, raw bit-stream measurements.
+(pk_*). clr aborts what is running (after the ML-DSA operation in
+progress), wipes the private key, the seed, the nonces and the session
+keys, ends the connection, and drops the rest of a request.
+Not implemented: PSK sessions, mutual authentication, KEY_UPDATE,
+HEARTBEAT, more than one session, slots 1-7, chunking, SPDM 1.0 / 1.1 /
+1.3, RESPOND_IF_READY, opaque data in attestation responses, raw
+bit-stream measurements, DHE key exchange, attestation inside a session.
 
 Features:
 
-- SPDM 1.2 responder in hardware: GET_VERSION, GET_CAPABILITIES, NEGOTIATE_ALGORITHMS, GET_DIGESTS, GET_CERTIFICATE, CHALLENGE and GET_MEASUREMENTS are parsed, checked and answered without firmware; every other request code gets ERROR UnsupportedRequest. Error responses: InvalidRequest, UnexpectedRequest, UnsupportedRequest, ResponseTooLarge, VersionMismatch.
-- Post-quantum identity: ML-DSA-44, -65 or -87 (FIPS 204) signs CHALLENGE_AUTH and MEASUREMENTS; the key pair is generated inside from a 32-byte seed (a register or a sideload port, e.g. a DICE CDI from Root_of_Trust) and the private key never leaves the ML-DSA engine. The public key can be read for a certificate request.
-- Transcripts M1 and L1 hashed on the fly with SHA3-384 by two SHA3 engines; a third hashes the certificate chain for DIGESTS / CHALLENGE_AUTH and the measurement summary (TCB or all). The signed message is the DSP0274 1.2 combined SPDM prefix and context string followed by the transcript hash.
-- Byte-stream request / response port for a DOE mailbox or an MCTP binding; responses up to 4889 bytes are streamed as they are formed (the signature last), the requester's DataTransferSize is honoured (CERTIFICATE portions are clipped to it, larger responses get ResponseTooLarge).
+- SPDM 1.2 and 1.4 responder in hardware: GET_VERSION (offers 1.2 and 1.4), GET_CAPABILITIES, NEGOTIATE_ALGORITHMS, GET_DIGESTS, GET_CERTIFICATE, CHALLENGE and GET_MEASUREMENTS are parsed, checked and answered without firmware; every other request code gets ERROR UnsupportedRequest. Error responses: InvalidRequest, UnexpectedRequest, Unspecified, DecryptError, UnsupportedRequest, SessionLimitExceeded, SessionRequired, ResponseTooLarge, VersionMismatch.
+- Post-quantum identity: ML-DSA-44, -65 or -87 (FIPS 204) signs CHALLENGE_AUTH, MEASUREMENTS and KEY_EXCHANGE_RSP; at 1.4 it is negotiated through PQCAsymAlgo, at 1.2 through one ExtAsym entry (ASYM). The key pair is generated inside from a 32-byte seed (a register or a sideload port, e.g. a DICE CDI from Root_of_Trust) and the private key never leaves the ML-DSA engine.
+- Post-quantum sessions (1.4): KEY_EXCHANGE with ML-KEM-512 / 768 / 1024 (FIPS 203) Encaps on an ML-KEM engine (the requester's encapsulation key is checked and streamed into it, past the 128-byte request buffer), the SPDM key schedule as HKDF over HMAC-SHA3-384, ResponderVerifyData, an encrypted handshake (FINISH / FINISH_RSP in secured messages) and END_SESSION. Opaque data format 1 selects the secured message version (DSP0277 1.0 / 1.1 / 1.2).
+- Secured messages (DSP0277, PCI DOE binding) with AES-256-GCM on an AES-GCM engine: a record for no open session is dropped (RSP_DROP), a record that does not authenticate ends the session with ERROR DecryptError. rq_sec / rs_sec mark the secured DOE objects.
+- IDE key programming (PCI-SIG IDE_KM over VENDOR_DEFINED in the session): QUERY, KEY_PROG, K_SET_GO and K_SET_STOP drive the km_* key port of a PCIe_CXL_IDE controller directly, so link keys never pass through firmware.
+- Transcripts M1 and L1 hashed on the fly with SHA3-384 by two SHA3 engines, a third for the certificate chain and measurement summary, and a session sponge with a saved state for the forks of the session transcript (signature hash, TH1, the FINISH check, TH2).
+- Byte-stream request / response port for a DOE mailbox; responses up to 6345 bytes are streamed as they are formed, the requester's DataTransferSize is honoured (CERTIFICATE portions are clipped to it, larger responses get ResponseTooLarge).
 - Slot 0 certificate chain store of 16 KiB and four measurement indices (48-byte digests with DMTF value types) written through STORE.
 
-Message layouts follow the public DSP0274 1.2 text. SPDM 1.2 has no ML-DSA code point, so the key is negotiated through one ExtAsym entry (ASYM); the core is not claimed to be interoperable with a given requester stack.
-The core needs no response buffer: header fields are formed from the request, digests come from the SHA3 engines, certificate and measurement bytes from the stores, the signature from the ML-DSA buffer.
+Message layouts follow the public DSP0274 1.2 / 1.4 and DSP0277 texts, read through the DMTF libspdm sources; the core is not claimed to be interoperable with a given requester stack. At 1.2 the ML-DSA key is negotiated through one ExtAsym entry (ASYM), as 1.2 has no ML-DSA code point.
+The core needs no response buffer: header fields are formed from the request, digests come from the SHA3 engines, certificate and measurement bytes from the stores, the ciphertext from the ML-KEM buffer, the signature from the ML-DSA buffer.
 Signing time: about 63k / 91k / 128k clocks per attempt of the ML-DSA rejection loop (4.25 / 5.1 / 3.85 attempts on average) for ML-DSA-44 / 65 / 87; set CFG.ct_exp so that the requester waits long enough (RESPOND_IF_READY is not implemented).
-The stores and the CFG / MEAS registers are read while a request is answered: change them only while STATUS.busy = 0 and no request is in flight.
-Not implemented: secured sessions (KEY_EXCHANGE, PSK_EXCHANGE, FINISH, secured messages; so IDE key programming by IDE_KM still needs a session from firmware), mutual authentication, slots 1-7, CHUNK_SEND / CHUNK_GET, SPDM 1.0 / 1.1 / 1.3, opaque data, raw bit-stream measurements, masking against power analysis.
+The stores and the CFG / MEAS / IDE / IDEQ registers are read while a request is answered: change them only while STATUS.busy = 0 and no request is in flight.
+One session at a time; secured messages carry at most 128-byte SPDM messages (152-byte records). GET_VERSION and clr end the session and wipe its keys.
+Not implemented: PSK_EXCHANGE, KEY_UPDATE, HEARTBEAT, mutual authentication, HANDSHAKE_IN_THE_CLEAR, DHE groups (ML-KEM only), slots 1-7, CHUNK_SEND / CHUNK_GET, SPDM 1.0 / 1.1 / 1.3, raw bit-stream measurements, masking against power analysis (the hardened version is a commercial IP).
 
 ## Files
 
@@ -126,11 +161,21 @@ Pins of `SPDM_apb`. Widths of the pass-through pins are at the default parameter
 | `rq_valid` | input | 1 | protocol pin, core port `rq_valid` |
 | `rq_data` | input | 8 | protocol pin, core port `rq_data` |
 | `rq_last` | input | 1 | protocol pin, core port `rq_last` |
+| `rq_sec` | input | 1 | protocol pin, core port `rq_sec` |
 | `rq_ready` | output | 1 | protocol pin, core port `rq_ready` |
 | `rs_valid` | output | 1 | protocol pin, core port `rs_valid` |
 | `rs_data` | output | 8 | protocol pin, core port `rs_data` |
 | `rs_last` | output | 1 | protocol pin, core port `rs_last` |
+| `rs_sec` | output | 1 | protocol pin, core port `rs_sec` |
 | `rs_ready` | input | 1 | protocol pin, core port `rs_ready` |
+| `km_prog` | output | 1 | protocol pin, core port `km_prog` |
+| `km_go` | output | 1 | protocol pin, core port `km_go` |
+| `km_stop` | output | 1 | protocol pin, core port `km_stop` |
+| `km_dir` | output | 1 | protocol pin, core port `km_dir` |
+| `km_sid` | output | 2 | protocol pin, core port `km_sid` |
+| `km_ks` | output | 1 | protocol pin, core port `km_ks` |
+| `km_sub` | output | 2 | protocol pin, core port `km_sub` |
+| `km_key` | output | 256 | protocol pin, core port `km_key` |
 
 ## Core ports
 
@@ -141,10 +186,13 @@ Pins of `SPDM_apb`. Widths of the pass-through pins are at the default parameter
 | `ct_exp` | input | 8 | CFG[7:0] |
 | `asym_id` | input | 32 | ASYM[31:0] |
 | `pset` | input | 2 | CFG[9:8] |
+| `kem_en` | input | 3 | CFG[13:11] |
 | `cc_len` | input | 15 | CCLEN[14:0] |
 | `m_en` | input | 4 | MEAS[3:0] |
 | `m_tcb` | input | 4 | MEAS[7:4] |
 | `m_type` | input | 32 | MTYPE[31:0] |
+| `ide_sid` | input | 32 | IDE[31:0] |
+| `ide_q` | input | 128 | IDEQ0[31:0], IDEQ1[31:0], IDEQ2[31:0], IDEQ3[31:0] |
 | `st_we` | input | 1 | STORE commit / FLAGS |
 | `st_sel` | input | 1 | STORE1[12:12] |
 | `st_addr` | input | 12 | STORE1[11:0] |
@@ -166,17 +214,31 @@ Pins of `SPDM_apb`. Widths of the pass-through pins are at the default parameter
 | `rq_valid` | input | 1 | pin (pass-through) |
 | `rq_data` | input | 8 | pin (pass-through) |
 | `rq_last` | input | 1 | pin (pass-through) |
+| `rq_sec` | input | 1 | pin (pass-through) |
 | `rq_ready` | output | 1 | pin (pass-through) |
 | `rs_valid` | output | 1 | pin (pass-through) |
 | `rs_data` | output | 8 | pin (pass-through) |
 | `rs_last` | output | 1 | pin (pass-through) |
+| `rs_sec` | output | 1 | pin (pass-through) |
 | `rs_ready` | input | 1 | pin (pass-through) |
+| `km_prog` | output | 1 | pin (pass-through) |
+| `km_go` | output | 1 | pin (pass-through) |
+| `km_stop` | output | 1 | pin (pass-through) |
+| `km_dir` | output | 1 | pin (pass-through) |
+| `km_sid` | output | 2 | pin (pass-through) |
+| `km_ks` | output | 1 | pin (pass-through) |
+| `km_sub` | output | 2 | pin (pass-through) |
+| `km_key` | output | 256 | pin (pass-through) |
 | `busy` | output | 1 | STATUS[0:0] |
 | `conn` | output | 2 | STATUS[2:1] |
+| `v14` | output | 1 | STATUS[14:14] |
+| `ses` | output | 2 | STATUS[16:15] |
+| `ses_id` | output | 32 | SESID[31:0] |
 | `key_ok` | output | 1 | STATUS[3:3] |
 | `key_pset` | output | 2 | STATUS[5:4] |
 | `rsp_done` | output | 1 | IRQ_STATUS.RSP_DONE |
 | `rsp_err` | output | 1 | IRQ_STATUS.RSP_ERR |
+| `rsp_drop` | output | 1 | IRQ_STATUS.RSP_DROP |
 | `err_code` | output | 8 | STATUS[13:6] |
 | `kg_done` | output | 1 | IRQ_STATUS.KG_DONE |
 | `cmd_err` | output | 1 | IRQ_STATUS.CMD_ERR |
@@ -185,13 +247,13 @@ Pins of `SPDM_apb`. Widths of the pass-through pins are at the default parameter
 
 `SPDM_apb` is an APB4 slave (AMBA APB protocol v2.0): zero wait states, 32-bit data, 12-bit byte address, PSTRB byte lanes on every writable register, PSLVERR on an unmapped or misaligned address (reads then return 0, writes are dropped). Writes to read-only registers are ignored without an error. The core runs on PCLK and PRESETN. `irq` is level-high: `|(IRQ_STATUS & IRQ_ENABLE)`.
 
-Pass-through pins: `sl_seed`, `sl_valid`, `rq_valid`, `rq_data`, `rq_last`, `rq_ready`, `rs_valid`, `rs_data`, `rs_last`, `rs_ready`.
+Pass-through pins: `sl_seed`, `sl_valid`, `rq_valid`, `rq_data`, `rq_last`, `rq_sec`, `rq_ready`, `rs_valid`, `rs_data`, `rs_last`, `rs_sec`, `rs_ready`, `km_prog`, `km_go`, `km_stop`, `km_dir`, `km_sid`, `km_ks`, `km_sub`, `km_key`.
 
 ### Register map
 
 | Offset | Name | Access | Reset | Description |
 |---|---|---|---|---|
-| 0x000 | ID | RO | 0x53640100 | IP identification: code, major and minor version |
+| 0x000 | ID | RO | 0x53640200 | IP identification: code, major and minor version |
 | 0x004 | IRQ_STATUS | W1C | 0x00000000 | Sticky interrupt bits, write 1 to clear |
 | 0x008 | IRQ_ENABLE | RW | 0x00000000 | Interrupt enables; irq = \|(IRQ_STATUS & IRQ_ENABLE) |
 | 0x00C | FLAGS | RO | 0x00000000 | Stream holding-register state |
@@ -201,43 +263,55 @@ Pass-through pins: `sl_seed`, `sl_valid`, `rq_valid`, `rq_data`, `rq_last`, `rq_
 | 0x01C | CCLEN | RW | 0x00000000 | Certificate chain of slot 0 |
 | 0x020 | MEAS | RW | 0x00000000 | Measurement indices |
 | 0x024 | MTYPE | RW | 0x00000000 | DMTF measurement value types |
-| 0x028 | STORE0 | RW | 0x00000000 | Store write: STORE0 = data word, STORE1 = {sel, address}, which commits it. sel 0: certificate chain word address (bytes 4a .. 4a + 3, little-endian); sel 1: measurement word 16 i + w (w = 0..11: digest bytes 4w .. 4w + 3 of index i + 1) |
-| 0x02C | STORE1 | RW | 0x00000000 | Store write: STORE0 = data word, STORE1 = {sel, address}, which commits it. sel 0: certificate chain word address (bytes 4a .. 4a + 3, little-endian); sel 1: measurement word 16 i + w (w = 0..11: digest bytes 4w .. 4w + 3 of index i + 1) |
-| 0x030 | SEED0 | WO | 0x00000000 | KeyGen seed xi, eight write-only words (SEED0 = bytes 3..0); reads return 0. Write zeros after CMD.kg_start |
-| 0x034 | SEED1 | WO | 0x00000000 | KeyGen seed xi, eight write-only words (SEED0 = bytes 3..0); reads return 0. Write zeros after CMD.kg_start |
-| 0x038 | SEED2 | WO | 0x00000000 | KeyGen seed xi, eight write-only words (SEED0 = bytes 3..0); reads return 0. Write zeros after CMD.kg_start |
-| 0x03C | SEED3 | WO | 0x00000000 | KeyGen seed xi, eight write-only words (SEED0 = bytes 3..0); reads return 0. Write zeros after CMD.kg_start |
-| 0x040 | SEED4 | WO | 0x00000000 | KeyGen seed xi, eight write-only words (SEED0 = bytes 3..0); reads return 0. Write zeros after CMD.kg_start |
-| 0x044 | SEED5 | WO | 0x00000000 | KeyGen seed xi, eight write-only words (SEED0 = bytes 3..0); reads return 0. Write zeros after CMD.kg_start |
-| 0x048 | SEED6 | WO | 0x00000000 | KeyGen seed xi, eight write-only words (SEED0 = bytes 3..0); reads return 0. Write zeros after CMD.kg_start |
-| 0x04C | SEED7 | WO | 0x00000000 | KeyGen seed xi, eight write-only words (SEED0 = bytes 3..0); reads return 0. Write zeros after CMD.kg_start |
-| 0x050 | CMD | WO (pulse) | 0x00000000 | Commands (write 1) |
-| 0x054 | PK0 | RO (pop) | 0x00000000 | Public key word (PK0 = bytes 3..0, little-endian), PK1 = last flag; reading PK1 pops it. 1312 / 1952 / 2592 bytes |
-| 0x058 | PK1 | RO (pop) | 0x00000000 | Public key word (PK0 = bytes 3..0, little-endian), PK1 = last flag; reading PK1 pops it. 1312 / 1952 / 2592 bytes |
-| 0x05C | RN | RW | 0x00000000 | Random word (from a TRNG): eight per responder nonce, eight more per signature (rnd); the core takes them while it answers CHALLENGE and GET_MEASUREMENTS |
-| 0x060 | STATUS | RO | core | Responder state |
+| 0x028 | IDE | RW | 0x00000000 | IDE_KM stream IDs |
+| 0x02C | IDEQ0 | RW | 0x00000000 | IDE_KM QUERY_RESP register block, four words (IDEQ0 = the first) |
+| 0x030 | IDEQ1 | RW | 0x00000000 | IDE_KM QUERY_RESP register block, four words (IDEQ0 = the first) |
+| 0x034 | IDEQ2 | RW | 0x00000000 | IDE_KM QUERY_RESP register block, four words (IDEQ0 = the first) |
+| 0x038 | IDEQ3 | RW | 0x00000000 | IDE_KM QUERY_RESP register block, four words (IDEQ0 = the first) |
+| 0x03C | STORE0 | RW | 0x00000000 | Store write: STORE0 = data word, STORE1 = {sel, address}, which commits it. sel 0: certificate chain word address (bytes 4a .. 4a + 3, little-endian); sel 1: measurement word 16 i + w (w = 0..11: digest bytes 4w .. 4w + 3 of index i + 1) |
+| 0x040 | STORE1 | RW | 0x00000000 | Store write: STORE0 = data word, STORE1 = {sel, address}, which commits it. sel 0: certificate chain word address (bytes 4a .. 4a + 3, little-endian); sel 1: measurement word 16 i + w (w = 0..11: digest bytes 4w .. 4w + 3 of index i + 1) |
+| 0x044 | SEED0 | WO | 0x00000000 | KeyGen seed xi, eight write-only words (SEED0 = bytes 3..0); reads return 0. Write zeros after CMD.kg_start |
+| 0x048 | SEED1 | WO | 0x00000000 | KeyGen seed xi, eight write-only words (SEED0 = bytes 3..0); reads return 0. Write zeros after CMD.kg_start |
+| 0x04C | SEED2 | WO | 0x00000000 | KeyGen seed xi, eight write-only words (SEED0 = bytes 3..0); reads return 0. Write zeros after CMD.kg_start |
+| 0x050 | SEED3 | WO | 0x00000000 | KeyGen seed xi, eight write-only words (SEED0 = bytes 3..0); reads return 0. Write zeros after CMD.kg_start |
+| 0x054 | SEED4 | WO | 0x00000000 | KeyGen seed xi, eight write-only words (SEED0 = bytes 3..0); reads return 0. Write zeros after CMD.kg_start |
+| 0x058 | SEED5 | WO | 0x00000000 | KeyGen seed xi, eight write-only words (SEED0 = bytes 3..0); reads return 0. Write zeros after CMD.kg_start |
+| 0x05C | SEED6 | WO | 0x00000000 | KeyGen seed xi, eight write-only words (SEED0 = bytes 3..0); reads return 0. Write zeros after CMD.kg_start |
+| 0x060 | SEED7 | WO | 0x00000000 | KeyGen seed xi, eight write-only words (SEED0 = bytes 3..0); reads return 0. Write zeros after CMD.kg_start |
+| 0x064 | CMD | WO (pulse) | 0x00000000 | Commands (write 1) |
+| 0x068 | PK0 | RO (pop) | 0x00000000 | Public key word (PK0 = bytes 3..0, little-endian), PK1 = last flag; reading PK1 pops it. 1312 / 1952 / 2592 bytes |
+| 0x06C | PK1 | RO (pop) | 0x00000000 | Public key word (PK0 = bytes 3..0, little-endian), PK1 = last flag; reading PK1 pops it. 1312 / 1952 / 2592 bytes |
+| 0x070 | RN | RW | 0x00000000 | Random word (from a TRNG): eight per responder nonce, eight more per signature (rnd); the core takes them while it answers CHALLENGE and GET_MEASUREMENTS |
+| 0x074 | STATUS | RO | core | Responder state |
+| 0x078 | SESID | RO | core | Session |
 
-Unlisted bits read 0 and ignore writes. Reset "core": the register reads the core's outputs directly, so after reset it shows the core's own reset state. WO (pulse) registers read 0. Offsets from 0x064 up to 0xFFC are unmapped (PSLVERR).
+Unlisted bits read 0 and ignore writes. Reset "core": the register reads the core's outputs directly, so after reset it shows the core's own reset state. WO (pulse) registers read 0. Offsets from 0x07C up to 0xFFC are unmapped (PSLVERR).
 
 ### Fields
 
 | Register | Bits | Field | Access | Reset | Description |
 |---|---|---|---|---|---|
 | ID | 31:16 | CODE | RO | 0x5364 | IP code |
-| ID | 15:8 | MAJOR | RO | 0x01 | major version |
+| ID | 15:8 | MAJOR | RO | 0x02 | major version |
 | ID | 7:0 | MINOR | RO | 0x00 | minor version |
-| IRQ_STATUS | 6:0 | one bit per interrupt | W1C | 0x0 | see Interrupts |
-| IRQ_ENABLE | 6:0 | one bit per interrupt | RW | 0x0 | 1 enables the IRQ_STATUS bit onto `irq` |
+| IRQ_STATUS | 7:0 | one bit per interrupt | W1C | 0x0 | see Interrupts |
+| IRQ_ENABLE | 7:0 | one bit per interrupt | RW | 0x0 | 1 enables the IRQ_STATUS bit onto `irq` |
 | FLAGS | 1:0 | one bit per stream flag | RO | 0x0 | see FLAGS |
 | SCRATCH | 31:0 | SCRATCH | RW | 0x00000000 | free for software |
 | CFG | 7:0 | `ct_exp` | RW | 0x0 | CAPABILITIES CTExponent: the requester's timeout is 2^ct_exp microseconds (cover the ML-DSA signing time) |
 | CFG | 9:8 | `pset` | RW | 0x0 | CMD.kg_start parameter set: 0 ML-DSA-44, 1 ML-DSA-65, 2 ML-DSA-87 (3 is refused with CMD_ERR) |
 | CFG | 10 | `kg_sel` | RW | 0x0 | CMD.kg_start seed: 0 the SEED registers, 1 the sideload port sl_seed (refused with CMD_ERR unless sl_valid) |
+| CFG | 13:11 | `kem_en` | RW | 0x0 | ML-KEM parameter sets offered in a 1.4 ALGORITHMS (bit 0 ML-KEM-512, 1 -768, 2 -1024; the largest one the requester also lists is chosen; 0: no KEM, no sessions) |
 | ASYM | 31:0 | `asym_id` | RW | 0x0 | matched against the requester's ExtAsym list in NEGOTIATE_ALGORITHMS and returned in ALGORITHMS |
 | CCLEN | 14:0 | `cc_len` | RW | 0x0 | bytes of the chain in the store (0: slot 0 empty); at most 16384 |
 | MEAS | 3:0 | `m_en` | RW | 0x0 | bit i: measurement index i + 1 present |
 | MEAS | 7:4 | `m_tcb` | RW | 0x0 | bit i: index i + 1 is part of the TCB measurement summary hash (CHALLENGE type 1) |
 | MTYPE | 31:0 | `m_type` | RW | 0x0 | bits 8i+7:8i: DMTFSpecMeasurementValueType of index i + 1 (the value is a 48-byte SHA3-384 digest) |
+| IDE | 31:0 | `ide_sid` | RW | 0x0 | bits 8i+7:8i: the IDE Stream ID of key port stream index i (km_sid = i); KEY_PROG / K_SET_GO / K_SET_STOP for another Stream ID are refused (KP_ACK status 3) |
+| IDEQ0 | 31:0 | `ide_q[31:0]` | RW | 0x0 | the IDE capability and control register words returned in QUERY_RESP (word i in bits 32i+31:32i), e.g. from the PCIe IDE extended capability |
+| IDEQ1 | 31:0 | `ide_q[63:32]` | RW | 0x0 | the IDE capability and control register words returned in QUERY_RESP (word i in bits 32i+31:32i), e.g. from the PCIe IDE extended capability |
+| IDEQ2 | 31:0 | `ide_q[95:64]` | RW | 0x0 | the IDE capability and control register words returned in QUERY_RESP (word i in bits 32i+31:32i), e.g. from the PCIe IDE extended capability |
+| IDEQ3 | 31:0 | `ide_q[127:96]` | RW | 0x0 | the IDE capability and control register words returned in QUERY_RESP (word i in bits 32i+31:32i), e.g. from the PCIe IDE extended capability |
 | STORE0 | 31:0 | `st_data` | RW | 0x0 | data word |
 | STORE1 | 11:0 | `st_addr` | RW | 0x0 | word address |
 | STORE1 | 12 | `st_sel` | RW | 0x0 | 0 certificate chain, 1 measurement |
@@ -260,6 +334,9 @@ Unlisted bits read 0 and ignore writes. Reset "core": the register reads the cor
 | STATUS | 3 | `key_ok` | RO | core | an identity key is present |
 | STATUS | 5:4 | `key_pset` | RO | core | its parameter set |
 | STATUS | 13:6 | `err_code` | RO | core | ErrorCode of the last ERROR response |
+| STATUS | 14 | `v14` | RO | core | the connection is SPDM 1.4 |
+| STATUS | 16:15 | `ses` | RO | core | session: 0 none, 1 handshake (after KEY_EXCHANGE_RSP), 2 established (after FINISH_RSP) |
+| SESID | 31:0 | `ses_id` | RO | core | SessionID of the open session (RspSessionID << 16 | ReqSessionID); 0 without a session |
 
 ### Interrupts (IRQ_STATUS, IRQ_ENABLE)
 
@@ -271,9 +348,10 @@ A bit is set while its source is active, stays set until written with 1, and a s
 | 1 | RSP_ERR | ... and it was an ERROR (STATUS.err_code) |
 | 2 | KG_DONE | the identity key was generated |
 | 3 | CMD_ERR | CMD.kg_start or CMD.pk_open was refused |
-| 4 | PK_AVAIL | PK captured a beat |
-| 5 | RN_DONE | RN beat accepted by the core |
-| 6 | RN_OVF | write to RN while full (dropped) |
+| 4 | RSP_DROP | a secured message for no open session (or another session) was dropped without a response |
+| 5 | PK_AVAIL | PK captured a beat |
+| 6 | RN_DONE | RN beat accepted by the core |
+| 7 | RN_OVF | write to RN while full (dropped) |
 
 ### FLAGS
 
@@ -290,23 +368,24 @@ A bit is set while its source is active, stays set until written with 1, and a s
 
 ## Programming sequence
 
-1. Release PRESETN. Read ID (0x000) and check it is 0x53640100.
-2. Write 0x7F to IRQ_STATUS (0x004) to clear any stale bits.
-3. Configure the core: write CFG (0x014), ASYM (0x018), CCLEN (0x01C), MEAS (0x020), MTYPE (0x024), SEED0 (0x030), SEED1 (0x034), SEED2 (0x038), SEED3 (0x03C), SEED4 (0x040), SEED5 (0x044), SEED6 (0x048), SEED7 (0x04C). Reset values are in the register map; PSTRB selects the bytes written.
-4. Write IRQ_ENABLE (0x008) with the interrupts to use (bit order as in the Interrupts table; 0x7F enables all).
-5. To send on STORE: write STORE0 (0x028) then STORE1 (0x02C). The last write pulses `st_we` for one clock; there is no back-pressure.
-6. To issue a command, write 1 to `kg_start` (CMD bit 0), `pk_open` (CMD bit 1), `clr` (CMD bit 2) at 0x050; the core sees a one-clock pulse, and the register reads 0.
-7. To receive on PK: wait for IRQ PK_AVAIL or FLAGS.PK_AVAIL (bit 0), then read PK0 (0x054) then PK1 (0x058). Reading the last word frees the register for the next beat; write 1 to IRQ_STATUS.PK_AVAIL (bit 4) to clear it.
-8. To send on RN: wait until FLAGS.RN_FULL (bit 1) is 0, or for IRQ RN_DONE, then write RN (0x05C). The last write commits the beat. RN_OVF means a write came while the register was full and was dropped.
-9. Read STATUS (0x060) for the core's live `busy`, `conn`, `key_ok`, `key_pset`, `err_code`; it needs no clearing.
-10. On `irq`: read IRQ_STATUS, handle every bit that is set and enabled, then write those bits back to IRQ_STATUS to clear them. A source that is still active sets its bit again.
+1. Release PRESETN. Read ID (0x000) and check it is 0x53640200.
+2. Write 0xFF to IRQ_STATUS (0x004) to clear any stale bits.
+3. Configure the core: write CFG (0x014), ASYM (0x018), CCLEN (0x01C), MEAS (0x020), MTYPE (0x024), IDE (0x028), IDEQ0 (0x02C), IDEQ1 (0x030), IDEQ2 (0x034), IDEQ3 (0x038), SEED0 (0x044), SEED1 (0x048), SEED2 (0x04C), SEED3 (0x050), SEED4 (0x054), SEED5 (0x058), SEED6 (0x05C), SEED7 (0x060). Reset values are in the register map; PSTRB selects the bytes written.
+4. Write IRQ_ENABLE (0x008) with the interrupts to use (bit order as in the Interrupts table; 0xFF enables all).
+5. To send on STORE: write STORE0 (0x03C) then STORE1 (0x040). The last write pulses `st_we` for one clock; there is no back-pressure.
+6. To issue a command, write 1 to `kg_start` (CMD bit 0), `pk_open` (CMD bit 1), `clr` (CMD bit 2) at 0x064; the core sees a one-clock pulse, and the register reads 0.
+7. To receive on PK: wait for IRQ PK_AVAIL or FLAGS.PK_AVAIL (bit 0), then read PK0 (0x068) then PK1 (0x06C). Reading the last word frees the register for the next beat; write 1 to IRQ_STATUS.PK_AVAIL (bit 5) to clear it.
+8. To send on RN: wait until FLAGS.RN_FULL (bit 1) is 0, or for IRQ RN_DONE, then write RN (0x070). The last write commits the beat. RN_OVF means a write came while the register was full and was dropped.
+9. Read STATUS (0x074) for the core's live `busy`, `conn`, `key_ok`, `key_pset`, `err_code`, `v14`, `ses`; it needs no clearing.
+10. Read SESID (0x078) for the core's live `ses_id`; it needs no clearing.
+11. On `irq`: read IRQ_STATUS, handle every bit that is set and enabled, then write those bits back to IRQ_STATUS to clear them. A source that is still active sets its bit again.
 
 IP-specific use:
 
-1. Write the certificate chain (DSP0274 format: length, reserved, root hash, DER certificates) with STORE (sel 0) and CCLEN; write the measurement digests with STORE (sel 1), MTYPE and MEAS. Write ASYM with the ExtAsym value the requesters use.
+1. Write the certificate chain (DSP0274 format: length, reserved, root hash, DER certificates) with STORE (sel 0) and CCLEN; write the measurement digests with STORE (sel 1), MTYPE and MEAS. Write ASYM with the ExtAsym value 1.2 requesters use, CFG.kem_en, IDE (the Stream IDs of the IDE controller's streams) and IDEQ.
 2. Generate the key: CFG.pset (and kg_sel), SEED (or the sideload port), CMD.kg_start = 1; wait for IRQ_STATUS.KG_DONE, write zeros to SEED. For a certificate request, CMD.pk_open = 1 and read PK0 / PK1 until the last flag.
-3. Keep RN supplied with random words (FLAGS.RN_FULL = 0: write the next word) while requests are answered; requests and responses use the rq_* / rs_* byte pins. IRQ_STATUS.RSP_DONE / RSP_ERR report each response.
-4. CMD.clr = 1 ends the connection and wipes the key (generate a new one before the next CHALLENGE).
+3. Keep RN supplied with random words (FLAGS.RN_FULL = 0: write the next word) while requests are answered; requests and responses use the rq_* / rs_* byte pins (rq_sec / rs_sec for secured messages). IRQ_STATUS.RSP_DONE / RSP_ERR / RSP_DROP report each response; STATUS.ses and SESID show the session; IDE keys come out on the km_* pins.
+4. CMD.clr = 1 ends the connection and the session and wipes the keys (generate a new identity key before the next CHALLENGE).
 
 ## Running and verifying
 
@@ -350,8 +429,8 @@ Five-metric coverage with Verilator 5.052 (`scripts/cov/run_cov.sh`); see [COVER
 
 | Scope | Test | Line | Toggle | FSM | SVA | Functional |
 |---|---|---|---|---|---|---|
-| core `rtl/SPDM_top.sv` | pass | 368/368 | 5666/5666 (+24 excl.) | 43/43 | 39/39 | 77/77 |
+| core `rtl/SPDM_top.sv` | pass | 943/955 | 28036/28640 (+24 excl.) | 65/65 | 54/54 | 143/147 |
 | wrapper `rtl/SPDM_apb.sv` | pass | 71/71 | 2948/2948 (+6 excl.) | n/a | 33/33 | 99/99 |
 
-Core: tb/SPDM_tb.sv runs 122 requests from scripts/spdm/gen_vec.py, an SPDM 1.2 responder model (scripts/spdm/spdm_ref.py) with the FIPS 204 model scripts/mldsa/mldsa_ref.py; every response is compared byte for byte, signatures of all three parameter sets included (and the generator checks each signature with ML-DSA Verify against the transcript). The requests cover every request code with every error it can get, both DataTransferSize limits, the measurement summary types, interleaved M1 / L1 transcripts, VCA restarts, the key commands and clr while a request is received, signed, sent and while KeyGen runs.
-The core checker has its own SHA3-384 and keeps the transcripts as byte queues: it decides each request, forms every response byte but the signature (digests included), and checks the seed, M' and rnd in the ML-DSA buffer when KeyGen / Sign start, the wipes, the handshakes and the status outputs.
+Core: tb/SPDM_tb.sv runs 430 requests from scripts/spdm/gen_vec.py, an SPDM 1.2 / 1.4 responder model (scripts/spdm/spdm14_ref.py over spdm_ref.py) with the FIPS 204 and FIPS 203 models; every response is compared byte for byte, signatures, ciphertexts and sealed records included, and every IDE key port command. The requests cover every request code with every error it can get, at both versions, the 1.4 algorithm tables and opaque data, KEY_EXCHANGE with all three ML-KEM sets and all three ML-DSA sets, FINISH, END_SESSION, IDE_KM, records that are dropped or fail, and clr while a request is received, a key streams in, Encaps runs, a signature is computed and a response is sent.
+The core checker has its own SHA3-384 and HMAC / HKDF and keeps the transcripts as byte queues: it decides each plain request (DSP0274 1.2 / 1.4 error order included), forms every response byte but the signature and the ciphertext (digests and ResponderVerifyData included), and checks the seed, M', rnd, the encapsulation key and m in the ML-DSA / ML-KEM buffers when the engines start, the wipes, the session moves, the IDE key port, the handshakes and the status outputs.

@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDM_tb: self-checking testbench for SPDM_top. Runs the records of
-// tb/SPDM_vec.hex (scripts/spdm/gen_vec.py, from the SPDM 1.2 reference
-// model scripts/spdm/spdm_ref.py with the FIPS 204 ML-DSA model): store
-// writes, KeyGen and public-key readout, and SPDM requests whose responses
-// are compared byte for byte (signatures included: the random words are
-// given). Requests are sent with random gaps, responses read with random
+// tb/SPDM_vec.hex (scripts/spdm/gen_vec.py, from the SPDM 1.2 / 1.4
+// reference model scripts/spdm/spdm14_ref.py with the FIPS 204 ML-DSA and
+// FIPS 203 ML-KEM models): store writes, KeyGen and public-key readout, and
+// SPDM requests (plain, and secured messages in ML-KEM sessions) whose
+// responses are compared byte for byte (signatures, ciphertexts and records
+// included: the random words are given), the IDE key port pulses and the
+// session state. Requests are sent with random gaps, responses read with random
 // back-pressure, random words given with random gaps. clr is pulsed while
 // a request is received, while a signature is computed, while a response
 // is sent and while KeyGen runs. Then directed cases: key commands while
@@ -22,6 +24,9 @@ module SPDM_tb;
   logic [CC_AW:0]   cc_len = '0;
   logic [NM-1:0]    m_en = '0, m_tcb = '0;
   logic [NM*8-1:0]  m_type = '0;
+  logic [2:0]       kem_en = '0;
+  logic [31:0]      ide_sid = '0;
+  logic [127:0]     ide_q = '0;
   logic             st_we = 1'b0, st_sel = 1'b0;
   logic [CC_AW-3:0] st_addr = '0;
   logic [31:0]      st_data = '0;
@@ -31,9 +36,14 @@ module SPDM_tb;
   logic [31:0]      pk_data;
   logic             rn_valid = 1'b0, rn_ready;
   logic [31:0]      rn_data = '0;
-  logic             rq_valid = 1'b0, rq_last = 1'b0, rq_ready;
+  logic             rq_valid = 1'b0, rq_last = 1'b0, rq_sec = 1'b0, rq_ready;
   logic [7:0]       rq_data = '0;
-  logic             rs_valid, rs_last, rs_ready = 1'b0;
+  logic             rs_valid, rs_last, rs_sec, rs_ready = 1'b0;
+  logic             km_prog, km_go, km_stop, km_dir, km_ks;
+  logic [1:0]       km_sid, km_sub, ses;
+  logic [255:0]     km_key;
+  logic             v14, rsp_drop;
+  logic [31:0]      ses_id;
   logic [7:0]       rs_data;
   logic             busy, key_ok, rsp_done, rsp_err, kg_done, cmd_err;
   logic [1:0]       conn, key_pset;
@@ -48,8 +58,19 @@ module SPDM_tb;
   endtask
 
   // pulse counters, sampled half a clock after the pulses rise
-  int n_done = 0, n_err = 0, n_kg = 0, n_cmderr = 0;
+  int n_done = 0, n_err = 0, n_kg = 0, n_cmderr = 0, n_drop = 0;
+  // IDE key port pulses: {kind, dir, sid, ks, sub}, key
+  logic [8:0]   kmq [0:63];
+  logic [255:0] kmk [0:63];
+  int km_h = 0, km_t = 0;
   always @(negedge clk) begin
+    if (km_prog || km_go || km_stop) begin
+      kmq[km_t % 64] = {km_prog ? 2'd1 : km_go ? 2'd2 : 2'd3, km_dir, km_sid, km_ks, km_sub};
+      kmk[km_t % 64] = km_key;
+      km_t++;
+      if (km_prog + km_go + km_stop > 1) fail("two key port pulses");
+    end else if (km_key != '0) fail("key left on the key port");
+    if (rsp_drop) n_drop++;
     if (rsp_done) n_done++;
     if (rsp_done && rsp_err) n_err++;
     if (kg_done) n_kg++;
@@ -73,7 +94,7 @@ module SPDM_tb;
     end else rn_valid = 1'b0;
   end
 
-  localparam int NV = 32768;
+  localparam int NV = 131072;
   logic [31:0] vec [0:NV-1];
   int vp = 0;
   function automatic logic [7:0] vbyte(input int base, input int i);
@@ -97,15 +118,16 @@ module SPDM_tb;
 
   // send the request bytes [from, to) of the request at vec[base]
   int gap = 3;
+  logic cur_sec = 1'b0;
   task automatic send(input int base, input int n, input int from, input int to);
     for (int i = from; i < to; i++) begin
       @(negedge clk);
       while ($urandom_range(0, gap) == 1) @(negedge clk);
-      rq_valid = 1'b1; rq_data = vbyte(base, i); rq_last = i == n - 1;
+      rq_valid = 1'b1; rq_data = vbyte(base, i); rq_last = i == n - 1; rq_sec = cur_sec;
       #1;
       while (!rq_ready) begin @(negedge clk); #1; end
       @(posedge clk);
-      #1 rq_valid = 1'b0; rq_last = 1'b0;
+      #1 rq_valid = 1'b0; rq_last = 1'b0; rq_sec = $urandom_range(0, 1);
     end
   endtask
 
@@ -122,23 +144,26 @@ module SPDM_tb;
     end
     ok = rs_valid && rs_ready;
     d = rs_data; l = rs_last;
+    if (ok && rs_sec !== cur_sec) fail($sformatf("case %0d: rs_sec %0d", ncase, rs_sec));
     @(posedge clk);
     #1 rs_ready = 1'b0;
   endtask
 
   task automatic do_req(input logic [23:0] arg);
-    int ql, rl, nrn, qb, rb, ca, nd0, ne0, bad;
+    int ql, rl, nrn, qb, rb, ca, nd0, ne0, nx0, bad, drop;
     logic [7:0] d;
     logic l, ok;
     ql = int'(arg[15:0]);
     ca = int'(arg[23:20]);
+    cur_sec = arg[19];
+    drop = int'(arg[18]);
     nrn = int'(vec[vp] >> 24);
     rl = int'(vec[vp] & 32'hFFFFFF);
     for (int i = 0; i < nrn; i++) begin rnq[rn_t % 64] = vec[vp + 1 + i]; rn_t++; end
     qb = vp + 1 + nrn;
     rb = qb + (ql + 3) / 4;
     vp = rb + (rl + 3) / 4;
-    nd0 = n_done; ne0 = n_err;
+    nd0 = n_done; ne0 = n_err; nx0 = n_drop;
     ncase++;
     if (ca == 1) begin
       send(qb, ql, 0, ql / 2);
@@ -162,12 +187,23 @@ module SPDM_tb;
         pulse_clr;
         cyc(2);
         wait_idle(100000);
+      end else if (ca == 4) begin
+        // clr while ML-KEM Encaps runs (KEY_EXCHANGE: nothing is sent before it)
+        while (!u_dut.km_busy) @(negedge clk);
+        cyc(100);
+        pulse_clr;
+        wait_idle(3000000);
       end
     end
     if (ca != 0) begin
       if (key_ok || conn != 2'd0) fail($sformatf("case %0d: key or connection left after clr", ncase));
       // the random words not used
       rn_h = rn_t;
+    end else if (drop) begin
+      cyc(2);
+      wait_idle(100000);
+      if (n_drop != nx0 + 1 || n_done != nd0) fail($sformatf("case %0d: not dropped", ncase));
+      if (rs_valid) fail($sformatf("case %0d: response to a dropped record", ncase));
     end else begin
       bad = 0;
       for (int i = 0; i < rl; i++) begin
@@ -185,8 +221,11 @@ module SPDM_tb;
       cyc(2);
       wait_idle(100000);
       if (n_done != nd0 + 1) fail($sformatf("case %0d: rsp_done pulses %0d", ncase, n_done - nd0));
-      if ((n_err != ne0) != (vbyte(rb, 1) == 8'h7F)) fail($sformatf("case %0d: rsp_err", ncase));
-      if (vbyte(rb, 1) == 8'h7F && err_code != vbyte(rb, 2)) fail($sformatf("case %0d: err_code", ncase));
+      if (!cur_sec) begin
+        if ((n_err != ne0) != (vbyte(rb, 1) == 8'h7F)) fail($sformatf("case %0d: rsp_err", ncase));
+        if (vbyte(rb, 1) == 8'h7F && err_code != vbyte(rb, 2)) fail($sformatf("case %0d: err_code", ncase));
+      end
+      if (n_drop != nx0) fail($sformatf("case %0d: rsp_drop", ncase));
       if (rn_h != rn_t) fail($sformatf("case %0d: %0d random words not taken", ncase, rn_t - rn_h));
     end
   endtask
@@ -245,6 +284,24 @@ module SPDM_tb;
     end
   endtask
 
+  task automatic do_km(input logic [23:0] arg);
+    logic [7:0] kb;
+    if (km_h == km_t) fail("IDE key port: no pulse");
+    else begin
+      if (kmq[km_h % 64] !== {arg[9:8], !arg[6], arg[5:4], arg[3], arg[1:0]})
+        fail($sformatf("IDE key port: got %b want kind %0d dir %0d sid %0d ks %0d sub %0d", kmq[km_h % 64],
+                       arg[9:8], !arg[6], arg[5:4], arg[3], arg[1:0]));
+      if (arg[9:8] == 2'd1) begin
+        for (int i = 0; i < 32; i++) begin
+          kb = 8'(vec[vp + i / 4] >> (8 * (i % 4)));
+          if (kmk[km_h % 64][255 - 8 * i -: 8] !== kb) begin fail($sformatf("IDE key byte %0d", i)); i = 32; end
+        end
+        vp += 8;
+      end
+      km_h++;
+    end
+  endtask
+
   task automatic do_store(input logic [23:0] arg);
     int n;
     n = int'(arg[15:0]);
@@ -273,7 +330,9 @@ module SPDM_tb;
           @(negedge clk);
           ct_exp = vec[vp][7:0]; asym_id = vec[vp + 1]; pset = vec[vp + 2][1:0]; cc_len = vec[vp + 3][CC_AW:0];
           m_en = vec[vp + 4][NM-1:0]; m_tcb = vec[vp + 5][NM-1:0]; m_type = vec[vp + 6];
-          vp += 7;
+          kem_en = vec[vp + 7][2:0]; ide_sid = vec[vp + 8];
+          for (int i = 0; i < 4; i++) ide_q[32 * i +: 32] = vec[vp + 9 + i];
+          vp += 13;
         end
         2: do_store(arg);
         3: do_keygen(arg);
@@ -284,10 +343,17 @@ module SPDM_tb;
           if (key_ok || conn != 2'd0) fail("clr");
         end
         7: sl_valid = arg[0];
+        8: do_km(arg);
+        9: begin
+          if (ses !== arg[1:0] || ses_id !== vec[vp])
+            fail($sformatf("session state %0d id %h, want %0d %h", ses, ses_id, arg[1:0], vec[vp]));
+          vp++;
+        end
         default: done_v = 1'b1;
       endcase
     end
     $display("%0d requests from the vectors", ncase);
+    if (km_h != km_t) fail("IDE key port: extra pulses");
     directed();
     if (errors == 0) $display("TEST PASSED");
     else $display("TEST FAILED: %0d errors", errors);
@@ -307,7 +373,8 @@ module SPDM_tb;
     @(negedge clk); pk_open = 1'b0; rq_last = 1'b1;
     @(negedge clk); rq_valid = 1'b0; rq_last = 1'b0;
     if (n_cmderr != c0 + 2) fail("commands while busy not refused");
-    for (int i = 0; i < 8; i++) rcv(d, l, ok);
+    cur_sec = 1'b0;
+    for (int i = 0; i < 10; i++) rcv(d, l, ok);
     if (!l) fail("VERSION length");
     cyc(2);
     // a request is held off while a command is given in the same clock

@@ -108,12 +108,22 @@ core and wrapper runs, so those bits are scored too.
   0x06 (SHA3) or 0x1F (SHAKE), so bits 1 and 2 never fall and bits 5-7
   never rise; and bit 1 of the last rate lane (17, 16, 12, 8, 20 or 16) is
   always clear.
-* SPDM: the 24 toggle exclusions are constant bits. Bits 4, 5 and 7 of
-  the error code (and of the decoder's choice) never rise, because the
-  codes sent are 0x01, 0x04, 0x07, 0x0D and 0x41. The three low bits of the
-  ML-DSA buffer pointer are always 0, because every area used starts on a
-  32-byte boundary. The wrapper excludes its copy of the error code bits
-  (6 points). The SHA-3 and ML-DSA engines are scored in their own rows.
+* SPDM 2.0: the 355 toggle exclusions are bits that the design never
+  changes, or that no test can reach:
+  - error-code and version-byte bits that every code sent leaves fixed;
+  - the fixed bits of the ML-KEM key and ciphertext lengths, of the
+    ML-KEM and ML-DSA buffer addresses, and of 4-byte-aligned positions;
+  - bit 2 of the KEY_EXCHANGE response length (0 for every parameter
+    set);
+  - high bits of the measurement summary length (sized for more blocks);
+  - DSP0277 sequence-number bits 6 to 63 (a session would need 2^6 or
+    more records to reach them).
+
+  The KEY_EXCHANGE vectors pad the opaque data so that SHA-3 blocks end
+  at each handshake step. Session C's ML-KEM key is chosen so that every
+  master-secret bit is set in at least one session. The wrapper excludes
+  its copy of the error-code bits. The SHA-3, ML-DSA, ML-KEM and AES-GCM
+  engines are scored in their own rows.
 * TRNG: the line exclusion is the same kind of `default:` item (unused
   state encodings go to FAIL with an alert). The three toggle exclusions
   are bit 10 of the adaptive proportion count, its next value and its
@@ -278,7 +288,7 @@ buffer-address bits and the stop bit) and the two FSM arcs above
 | SGMII | 216/216 | 662/662 | 76/76 | 17/17 | 49/49 | pass |
 | SHA3 | 65/65 | 6872/6882 (+10 excl.) | 21/21 | 11/11 | 87/87 | pass |
 | SMBus | 143/143 | 464/464 | n/a | 14/14 | 37/37 | pass |
-| SPDM | 368/368 | 5642/5666 (+24 excl.) | 43/43 | 39/39 | 77/77 | pass |
+| SPDM | 946/946 | 28135/28490 (+355 excl.) | 65/65 | 54/54 | 147/147 | pass |
 | SPI | 17/17 | 108/108 | n/a | 5/5 | 46/46 | pass |
 | SPMI | 43/43 | 162/162 | 14/14 | 6/6 | 62/62 | pass |
 | TRNG | 73/74 (+1 excl.) | 3520/3526 (+6 excl.) | 15/15 | 13/13 | 38/38 | pass |

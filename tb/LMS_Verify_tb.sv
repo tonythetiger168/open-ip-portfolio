@@ -124,8 +124,8 @@ module LMS_Verify_tb;
     repeat (c) @(negedge clk);
     clr = 1'b1; @(negedge clk); clr = 1'b0;
     run_s = 1'b0; run_m = 1'b0;
-    if (busy || done) fail("clr: still busy");
-    if (u_dut.tmp != '0 || u_dut.hk != '0 || u_dut.fb != '0 || u_dut.S != '0)
+    if (busy || done || ok) fail("clr: still busy (or a result left)");
+    if (u_dut.tmp != '0 || u_dut.hk != '0 || u_dut.fb != '0 || u_dut.S != '0 || u_dut.odd)
       fail("clr: state not cleared");
     run_case(at, 0);
   endtask
@@ -173,6 +173,8 @@ module LMS_Verify_tb;
     rst_n = 1'b0; run_s = 1'b0; run_m = 1'b0;
     @(negedge clk); rst_n = 1'b1;
     if (busy) fail("reset: busy");
+    // nothing runs after reset: the compression unit is idle, no chain block is pending
+    if (u_dut.srnd != 7'd64 || u_dut.cfin || u_dut.creq || u_dut.cdone) fail("reset: compression unit not idle");
     run_case(short_at, 1);
     if (errors == 0) $display("TEST PASSED");
     else $display("TEST FAILED: %0d errors", errors);

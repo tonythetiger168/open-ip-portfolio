@@ -281,6 +281,22 @@ Changes made for this bar:
   Verify (`make -f Makefile.SPDM vec`). Icarus mis-evaluated a conditional
   expression in the ML-DSA op port connection (the engine finished at
   once with unknown outputs); the op is now a plain signal.
+- SPDM 2.0 adds SPDM 1.4 next to 1.2, for post-quantum session keys:
+  - KEY_EXCHANGE with ML-KEM-512, -768 or -1024 (an ML_KEM_top
+    Encaps; the requester's key streams in, so a request may be up to
+    2047 bytes), signed with ML-DSA;
+  - FINISH and END_SESSION;
+  - the HKDF-SHA3-384 key schedule;
+  - DSP0277 secured messages with AES-256-GCM;
+  - IDE_KM key programming for the PCIe / CXL IDE engine.
+
+  The 1.4 model is `scripts/spdm/spdm14_ref.py`, with its key schedule
+  and record layer taken from libspdm. The checker
+  (`tb/cov/SPDM_sva.sv`) has its own SHA-3, HMAC, ML-KEM and ML-DSA
+  buffer shadows and predicts every response byte, including the
+  encrypted ones. The APB wrapper test found a test deadlock: a
+  KEY_EXCHANGE response starts before the signing randomness is taken,
+  so the test now gives random words while it reads the response.
 - TRNG 1.0 is new: an SP 800-90B noise source with repetition count and
   adaptive proportion tests, a start-up test and SHA-256 conditioning, to
   seed the Root of Trust and a DRBG later. Mutation testing (Icarus flow:
@@ -380,14 +396,23 @@ These need tools, data or documents this repository does not have:
   lanes, per-lane alignment-marker lock and deskew are not built yet. The
   marker period is a parameter (4096 pairs, the 400G value; tests use 3).
   200GBASE-R (8 lanes) needs its own marker table.
-- **SPDM.** SPDM 1.2 has no ML-DSA algorithm code. The key is offered
-  as an ExtAsym entry whose ID is a configuration register, so it is not
-  claimed to interoperate with other requesters until a later SPDM
-  version (or a vendor registry) defines one. Not built:
-  - slots 1 to 7, KEY_EXCHANGE / FINISH sessions and secured messages
-    (DSP0277), so IDE_KM runs on a session the host provides;
+- **SPDM.** SPDM 1.2 has no ML-DSA algorithm code. Under 1.2 the key is
+  offered as an ExtAsym entry whose ID is a configuration register, so
+  1.2 is not claimed to interoperate with other requesters. SPDM 1.4
+  uses the ML-DSA and ML-KEM code points (PQCAsymAlgo, KEMAlg). The 1.4
+  code points, the key schedule and the secured-message layout follow
+  DMTF libspdm. No interoperability run against libspdm / spdm-emu was
+  made, and there are no DMTF compliance vectors. Not built:
+  - slots 1 to 7;
+  - PSK_EXCHANGE, HEARTBEAT, KEY_UPDATE, mutual authentication
+    (encapsulated requests) and handshake in the clear;
+  - one session at a time;
   - chunking, RESPOND_IF_READY, SPDM 1.0, 1.1 and 1.3;
-  - opaque data and raw bit-stream measurements.
+  - raw bit-stream measurements.
+
+  IDE_KM covers QUERY, KEY_PROG, K_SET_GO and K_SET_STOP inside the
+  session. A KEY_PROG key goes out on a key port that drives the IDE
+  engine's key interface.
 
   The certificate chain is stored as given: no X.509 parsing, and the
   chain must carry the ML-DSA public key the host reads out. Requests are

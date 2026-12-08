@@ -238,7 +238,7 @@ setup_tools.sh           installs yosys and iverilog 13.0 if missing
 | PCIe / CXL IDE (AES-256-GCM link encryption, TLPs and CXL.cachemem) | `make -f Makefile.PCIe_CXL_IDE sim` | [open_ip_PCIe_CXL_IDE.zip](releases/open_ip_PCIe_CXL_IDE.zip) |
 | Root of Trust (lifecycle, secure boot with SHA-256 digest or LMS / HSS post-quantum signature, DICE key) | `make -f Makefile.Root_of_Trust sim` | [open_ip_Root_of_Trust.zip](releases/open_ip_Root_of_Trust.zip) |
 | SHA-3 / SHAKE (FIPS 202 hash engine) | `make -f Makefile.SHA3 sim` | [open_ip_SHA3.zip](releases/open_ip_SHA3.zip) |
-| SPDM 1.2 responder (DSP0274 attestation, ML-DSA signatures) | `make -f Makefile.SPDM sim` | [open_ip_SPDM.zip](releases/open_ip_SPDM.zip) |
+| SPDM 1.2 / 1.4 responder (DSP0274 attestation with ML-DSA signatures; 1.4 ML-KEM KEY_EXCHANGE sessions, DSP0277 secured messages, IDE_KM key programming) | `make -f Makefile.SPDM sim` | [open_ip_SPDM.zip](releases/open_ip_SPDM.zip) |
 | TRNG (SP 800-90B health tests, SHA-256 conditioner) | `make -f Makefile.TRNG sim` | [open_ip_TRNG.zip](releases/open_ip_TRNG.zip) |
 
 ### Low-speed & board-level (10)
