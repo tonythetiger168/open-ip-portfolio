@@ -429,8 +429,8 @@ Five-metric coverage with Verilator 5.052 (`scripts/cov/run_cov.sh`); see [COVER
 
 | Scope | Test | Line | Toggle | FSM | SVA | Functional |
 |---|---|---|---|---|---|---|
-| core `rtl/SPDM_top.sv` | pass | 943/955 | 28036/28640 (+24 excl.) | 65/65 | 54/54 | 143/147 |
-| wrapper `rtl/SPDM_apb.sv` | pass | 71/71 | 2948/2948 (+6 excl.) | n/a | 33/33 | 99/99 |
+| core `rtl/SPDM_top.sv` | pass | 946/946 | 28490/28490 (+355 excl.) | 65/65 | 54/54 | 147/147 |
+| wrapper `rtl/SPDM_apb.sv` | pass | 87/87 | 4224/4224 (+6 excl.) | n/a | 39/39 | 115/115 |
 
 Core: tb/SPDM_tb.sv runs 430 requests from scripts/spdm/gen_vec.py, an SPDM 1.2 / 1.4 responder model (scripts/spdm/spdm14_ref.py over spdm_ref.py) with the FIPS 204 and FIPS 203 models; every response is compared byte for byte, signatures, ciphertexts and sealed records included, and every IDE key port command. The requests cover every request code with every error it can get, at both versions, the 1.4 algorithm tables and opaque data, KEY_EXCHANGE with all three ML-KEM sets and all three ML-DSA sets, FINISH, END_SESSION, IDE_KM, records that are dropped or fail, and clr while a request is received, a key streams in, Encaps runs, a signature is computed and a response is sent.
 The core checker has its own SHA3-384 and HMAC / HKDF and keeps the transcripts as byte queues: it decides each plain request (DSP0274 1.2 / 1.4 error order included), forms every response byte but the signature and the ciphertext (digests and ResponderVerifyData included), and checks the seed, M', rnd, the encapsulation key and m in the ML-DSA / ML-KEM buffers when the engines start, the wipes, the session moves, the IDE key port, the handshakes and the status outputs.

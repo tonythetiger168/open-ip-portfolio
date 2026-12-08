@@ -225,5 +225,5 @@ Five-metric coverage with Verilator 5.052 (`scripts/cov/run_cov.sh`); see [COVER
 
 | Scope | Test | Line | Toggle | FSM | SVA | Functional |
 |---|---|---|---|---|---|---|
-| core `rtl/Crypto___Security_Engine_top.sv` | pass | 165/165 (+1 excl.) | 1596/1596 (+68 excl.) | 11/11 | 8/8 | 144/144 |
-| wrapper `rtl/Crypto___Security_Engine_apb.sv` | pass | 57/57 | 2036/2036 | n/a | 22/22 | 68/68 |
+| core `rtl/Crypto___Security_Engine_top.sv` | pass | 163/163 (+1 excl.) | 11836/11836 (+68 excl.) | 11/11 | 8/8 | 144/144 |
+| wrapper `rtl/Crypto___Security_Engine_apb.sv` | pass | 65/65 | 2584/2584 | n/a | 23/23 | 84/84 |

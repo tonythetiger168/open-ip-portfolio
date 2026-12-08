@@ -330,7 +330,7 @@ Five-metric coverage with Verilator 5.052 (`scripts/cov/run_cov.sh`); see [COVER
 | Scope | Test | Line | Toggle | FSM | SVA | Functional |
 |---|---|---|---|---|---|---|
 | core `rtl/Root_of_Trust_top.sv` | pass | 192/192 (+1 excl.) | 5614/5614 | 52/52 | 18/18 | 64/64 |
-| wrapper `rtl/Root_of_Trust_apb.sv` | pass | 51/51 | 2034/2034 | n/a | 18/18 | 69/69 |
+| wrapper `rtl/Root_of_Trust_apb.sv` | pass | 57/57 | 2192/2192 | n/a | 20/20 | 82/82 |
 
 Core: tb/Root_of_Trust_tb.sv with an OTP model (random latency, random read data between accesses, a stuck-bit fault) runs every lifecycle state, every legal and illegal transition with right and wrong tokens, the token lockout, programs into open and closed regions, readback failures, and 52 boot cases (image lengths 1-34, 47-49, 63-65, 100, 257 words, rollback, bad digest) against vectors from scripts/rot/gen_vec.py (hashlib / hmac), and 10 post-quantum boot cases (valid HSS signatures with L = 1 and 2, a changed image, rollback, a bad public key, an invalid type, a bad Nspk, a bad signature, and a signature stream overflow) from scripts/rot/gen_pq.py.
 The core checker has its own SHA-256 (constants computed from the primes) and HMAC and recomputes the expected digest, boot decision and device key, plus the lifecycle decode, OTP access rules, escalation and the secret-handling rules (UDS read only for the key, block cleared when idle).

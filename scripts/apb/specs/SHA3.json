@@ -1,5 +1,5 @@
 {
-  "title": "SHA-3 / SHAKE hash engine (FIPS 202): SHA3-224, SHA3-256, SHA3-384, SHA3-512, SHAKE128 and SHAKE256 on one Keccak-f[1600] core at one round per clock, 64-bit message and digest streams",
+  "title": "SHA-3 / SHAKE / cSHAKE hash engine (FIPS 202, SP 800-185): SHA3-224, SHA3-256, SHA3-384, SHA3-512, SHAKE128, SHAKE256 and the SP 800-185 cSHAKE128 / cSHAKE256 (for KMAC) on one Keccak-f[1600] core at one round per clock, 64-bit message and digest streams",
   "code": "0x5333",
   "version": "2.0",
   "tb_clk_ns": 10,

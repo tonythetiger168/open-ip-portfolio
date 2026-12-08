@@ -1,4 +1,4 @@
-# SHA-3 / SHAKE hash engine (FIPS 202): SHA3-224, SHA3-256, SHA3-384, SHA3-512, SHAKE128 and SHAKE256 on one Keccak-f[1600] core at one round per clock, 64-bit message and digest streams
+# SHA-3 / SHAKE / cSHAKE hash engine (FIPS 202, SP 800-185): SHA3-224, SHA3-256, SHA3-384, SHA3-512, SHAKE128, SHAKE256 and the SP 800-185 cSHAKE128 / cSHAKE256 (for KMAC) on one Keccak-f[1600] core at one round per clock, 64-bit message and digest streams
 
 Protocol IP `SHA3`, version 2.0. Apache-2.0.
 
@@ -251,8 +251,8 @@ Five-metric coverage with Verilator 5.052 (`scripts/cov/run_cov.sh`); see [COVER
 
 | Scope | Test | Line | Toggle | FSM | SVA | Functional |
 |---|---|---|---|---|---|---|
-| core `rtl/SHA3_top.sv` | pass | 65/65 | 6884/6886 (+9 excl.) | 21/21 | 11/11 | 107/109 |
-| wrapper `rtl/SHA3_apb.sv` | pass | 44/44 | 1006/1006 | n/a | 15/15 | 66/66 |
+| core `rtl/SHA3_top.sv` | pass | 65/65 | 6886/6886 (+11 excl.) | 21/21 | 11/11 | 109/109 |
+| wrapper `rtl/SHA3_apb.sv` | pass | 44/44 | 1010/1010 | n/a | 15/15 | 66/66 |
 
 Core: tb/SHA3_tb.sv runs 272 cases from scripts/sha3/gen_vec.py (Python hashlib: every message length class around the rate of each function, both encodings of a message that fills its last word, SHAKE streams over several blocks; cSHAKE and KMAC from its own SP 800-185 model, which is checked against hashlib and the NIST SP 800-185 sample values) three times with different input gaps and output back-pressure, junk above the valid bytes, refused words in the middle of a message, start in every state, reserved modes and resets in the middle of a hash.
 The core checker has its own Keccak-f[1600] built from FIPS 202 and the domain bits of every mode (round constants from the rc(t) LFSR, rho offsets from the (x, y) walk) and predicts every output word, the ready / valid timing, busy, done and err on every clock, and that the state is clear whenever the core is idle.
