@@ -222,13 +222,13 @@ module Crypto___Security_Engine_top (
   endfunction
   // word wi of the block selected by bt (big-endian bytes)
   function automatic logic [63:0] blk_word(input logic [2:0] bt, input logic [3:0] wi);
-    logic [7:0] p;
-    p = wd ? {1'b0, wi, 3'b000} : {2'b00, wi, 2'b00};
-    if (wd) for (int b = 0; b < 8; b++) blk_word[63 - 8 * b -: 8] = blk_byte(bt, p + 8'(b));
-    else begin
-      blk_word[63:32] = 32'h0;
-      for (int b = 0; b < 4; b++) blk_word[31 - 8 * b -: 8] = blk_byte(bt, p + 8'(b));
-    end
+    // both word sizes from constant byte positions (wi is a loop constant
+    // at the call), then the one for the algorithm
+    logic [63:0] w64;
+    logic [31:0] w32;
+    for (int b = 0; b < 8; b++) w64[63 - 8 * b -: 8] = blk_byte(bt, {1'b0, wi, 3'(b)});
+    for (int b = 0; b < 4; b++) w32[31 - 8 * b -: 8] = blk_byte(bt, {2'b00, wi, 2'(b)});
+    blk_word = wd ? w64 : {32'h0, w32};
   endfunction
 
   // next block in the hash programme (all inputs explicit: some simulators

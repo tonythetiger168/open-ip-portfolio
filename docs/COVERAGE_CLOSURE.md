@@ -59,7 +59,7 @@ S_TA, and S_SUM to S_IDLE) and one in RAPIDIO (E_RX to E_TX); the SoC
 subsystem IPs have their own list (see that section).
 
 Totals, summed from the 286 `score.json` files cited below: 114 line points
-out of 16651, 5240 toggle points out of 277500, and 3 FSM points out of 3031
+out of 16649, 5240 toggle points out of 277500, and 3 FSM points out of 3031
 for the cores; 333 toggle points out of 143620 for the wrappers.
 
 Verilator leaves signals wider than 256 bits out of toggle coverage by
@@ -217,7 +217,7 @@ buffer-address bits and the stop bit) and the two FSM arcs above
 | CXL | 194/194 | 3134/3134 | 6/6 | 8/8 | 472/472 | pass |
 | CXS_CCIX_Stream_Interface | 81/81 | 1244/1244 | 14/14 | 4/4 | 55/55 | pass |
 | C_PHY | 87/89 (+2 excl.) | 306/306 | 24/24 | 13/13 | 127/127 | pass |
-| Crypto___Security_Engine | 164/165 (+1 excl.) | 11768/11836 (+68 excl.) | 11/11 | 8/8 | 144/144 | pass |
+| Crypto___Security_Engine | 162/163 (+1 excl.) | 11768/11836 (+68 excl.) | 11/11 | 8/8 | 144/144 | pass |
 | DDR | 87/90 (+3 excl.) | 576/602 (+26 excl.) | 24/24 | 24/24 | 65/65 | pass |
 | DDR4 | 139/142 (+3 excl.) | 1520/1650 (+130 excl.) | 38/38 | 35/35 | 81/81 | pass |
 | DDR4_JEDEC_AXI | 150/150 | 4608/4736 (+128 excl.) | 19/19 | 55/55 | 174/174 | pass |
@@ -331,7 +331,7 @@ buffer-address bits and the stop bit) and the two FSM arcs above
 | eUSB2 | 107/108 (+1 excl.) | 394/394 | 16/16 | 6/6 | 74/74 | pass |
 | xSPI | 83/83 | 810/810 | 15/15 | 9/9 | 60/60 | pass |
 
-Totals: line 16537/16651 (+114 excluded), toggle 272260/277500 (+5240 excluded), fsm 3028/3031 (+3 excluded), sva 1824/1824, functional 13227/13227.
+Totals: line 16535/16649 (+114 excluded), toggle 272260/277500 (+5240 excluded), fsm 3028/3031 (+3 excluded), sva 1824/1824, functional 13227/13227.
 
 For the IPs rebuilt last (UniPro, DisplayPort2, SAS-4, SATA, the clone
 rewrites and the memory family), the checker was also tested with deliberate

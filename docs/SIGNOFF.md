@@ -35,11 +35,11 @@ not a timing sign-off.
 | Ethernet PCS 1.0 | clean | 100% / 100% | 40/40 killed (3 equivalent listed) | exhaustive functions and gearboxes: pass (see below) | 63.4 kGE (2773 flip-flops) + 2 RS-FEC cores | 40 gate levels (82 in the RS-FEC) |
 | Root of Trust 1.1 | clean | 100% / 100% | 24 sampled: 23 killed, 1 equivalent (2 equivalent listed) | bounded proof, 14 properties, depth 24 (LMS engine cut, see below) | 30.7 kGE (2274 flip-flops) + 1 LMS_Verify core | 74 gate levels (76 in the LMS_Verify) |
 | LMS / HSS verifier 1.0 | clean | 100% / 100% | 24 sampled: 23 killed, 1 equivalent (4 equivalent listed) | none (see below) | 68.1 kGE (4316 flip-flops) | 76 gate levels |
-| SHA-3 1.0 | clean | 100% / 100% | 32/32 killed (every site; none equivalent) | bounded proof, 7 properties, depth 30, and k-induction (any depth) | 51.4 kGE (1620 flip-flops) | 20 gate levels |
+| SHA-3 2.0 | clean | 100% / 100% | 32/32 killed (every site; none equivalent) | bounded proof, 7 properties, depth 30, and k-induction (any depth) | 51.9 kGE (1621 flip-flops) | 20 gate levels |
 | AES-GCM 1.0 | clean | 100% / 100% | 40/40 killed (6 equivalent listed) | bounded proof, 12 properties, depth 24 (reduced AES, see below) | 49.9 kGE (1619 flip-flops) | 56 gate levels |
 | TRNG 1.0 | clean | 100% / 100% | 40/40 killed, Icarus flow (13 equivalent listed) | bounded proof, 7 properties, depth 20 | 21.4 kGE (1431 flip-flops) | 74 gate levels |
 | PCIe / CXL IDE 1.0 | clean | 100% / 100% | 40 sampled: 37 killed, 3 equivalent (7 equivalent listed) | bounded proof, 9 properties (with the engines' 24), depth 10 | 124.9 kGE (8464 flip-flops) + 2 AES-GCM engines | 91 gate levels |
-| SPDM 1.0 | clean | 100% / 100% | 40 sampled: 37 killed, 3 equivalent (14 equivalent listed, mostly reset values that are set again before use; a first sample led to 2 new checker assertions) | bounded proof, 15 properties, depth 24 (engines cut, see below) | 72.4 kGE logic (5493 flip-flops) + 133 kbit RAM, plus 3 SHA-3 and 1 ML-DSA cores | 75 gate levels (59 in the ML-DSA) |
+| SPDM 2.0 | clean | 100% / 100% | not rerun on 2.0 (1.0: 40 sampled, 37 killed, 3 equivalent) | bounded proof, 20 properties, depth 24 (engines cut, see below) | 705.4 kGE logic (17549 flip-flops) + 137 kbit RAM, plus 3 SHA-3, 1 ML-DSA, 1 ML-KEM and 1 AES-GCM cores | 132 gate levels |
 
 Formal properties:
 

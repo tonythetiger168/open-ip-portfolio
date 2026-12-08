@@ -102,7 +102,8 @@ module SHA3_top (
     64'h8000000080008000, 64'h800000000000808A, 64'h0000000000008082, 64'h0000000000000001};
 
   // ---------------- mode tables ----------------
-  localparam logic [3:0] M_224 = 4'd0, M_256 = 4'd1, M_384 = 4'd2, M_512 = 4'd3, M_X128 = 4'd4, M_X256 = 4'd5,
+  // modes 1 (SHA3-256), 5 (SHAKE256) and 7 (cSHAKE256) share the defaults
+  localparam logic [3:0] M_224 = 4'd0, M_256 = 4'd1, M_384 = 4'd2, M_512 = 4'd3, M_X128 = 4'd4,
                          M_C128 = 4'd6, M_C256 = 4'd7;
   function automatic logic [4:0] rate_lanes(input logic [3:0] m);
     case (m)
