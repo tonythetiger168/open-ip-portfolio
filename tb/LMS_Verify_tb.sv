@@ -38,6 +38,7 @@ module LMS_Verify_tb;
   int sw;                                 // signature words taken
   int base_s, ns, base_m, nm;
   logic run_s = 1'b0, run_m = 1'b0;
+  logic idle_poke = 1'b0;                 // offer words while idle (they must be dropped)
   int si, mi;
 
   // signature stream driver
@@ -47,17 +48,22 @@ module LMS_Verify_tb;
       sw <= sw + 1;
     end
   end
+  // the random draws go to variables first: Verilator may evaluate a condition
+  // once per assigned signal, so a $urandom inside it could differ between them
+  bit s_go, m_go;
   always @(negedge clk) begin
-    if (run_s && si < ns && (gap == 0 || $urandom % (gap + 1) != 0)) begin
+    s_go = gap == 0 || $urandom % (gap + 1) != 0;
+    m_go = gap == 0 || $urandom % (gap + 1) != 0;
+    if (run_s && si < ns && s_go) begin
       s_valid <= 1'b1; s_data <= vec[base_s + si];
     end else begin
-      s_valid <= 1'b0; s_data <= $urandom;
+      s_valid <= idle_poke; s_data <= $urandom;
     end
-    if (run_m && mi < nm && (gap == 0 || $urandom % (gap + 1) != 0)) begin
+    if (run_m && mi < nm && m_go) begin
       m_valid <= 1'b1; m_data <= vec[base_m + 2 * mi];
       m_last <= vec[base_m + 2 * mi + 1][4]; m_nb <= vec[base_m + 2 * mi + 1][2:0];
     end else begin
-      m_valid <= 1'b0; m_data <= $urandom; m_last <= $urandom; m_nb <= $urandom;
+      m_valid <= idle_poke; m_data <= $urandom; m_last <= $urandom; m_nb <= $urandom;
     end
   end
   always @(posedge clk) if (m_valid && m_ready) mi <= mi + 1;
@@ -124,13 +130,19 @@ module LMS_Verify_tb;
     run_case(at, 0);
   endtask
 
+  int lvl_at = -1, pk_at = -1;
   initial begin
-    $readmemh("tb/LMS_Verify_vec.hex", vec);
+    if ($fopen("tb/LMS_Verify_vec.hex", "r") != 0) $readmemh("tb/LMS_Verify_vec.hex", vec);
+    else if ($fopen("../tb/LMS_Verify_vec.hex", "r") != 0) $readmemh("../tb/LMS_Verify_vec.hex", vec);
+    else $readmemh("../../../../tb/LMS_Verify_vec.hex", vec);
+    if (vec[0] === 32'hx) begin $display("TEST FAILED: tb/LMS_Verify_vec.hex not found"); $finish; end
     repeat (3) @(negedge clk);
     rst_n = 1'b1;
     p = 0;
     while (vec[p] !== 32'hFFFF_FFFF) begin
       run_case(p, ncase % 3);
+      if (lvl_at < 0 && !expv[8] && expv[2:0] != 3'd0) lvl_at = p;
+      if (pk_at < 0 && expv[6:4] == 3'd1) pk_at = p;
       p = base_m + 2 * nm;
     end
     $display("%0d cases, %0d valid", ncase, nvalid);
@@ -142,6 +154,16 @@ module LMS_Verify_tb;
       for (int k = 1; k < 10; k++) clr_case(short_at, sc * k / 10);
       clr_case(short_at, sc - 300);
     end
+    // a bad public key right after a failure at a lower level: err_lvl 0
+    // (not the level of the previous run)
+    run_case(lvl_at, 0);
+    run_case(pk_at, 0);
+    // words offered while idle are dropped, then a verification runs as usual
+    idle_poke = 1'b1;
+    repeat (4) @(negedge clk);
+    if (!s_ready || !m_ready) fail("idle: streams not drained");
+    idle_poke = 1'b0;
+    run_case(short_at, 0);
     // reset in the middle
     load(short_at);
     @(negedge clk); si = 0; mi = 0; sw = 0;

@@ -1,0 +1,2 @@
+LINE \| default: st <= ST_IDLE; # defensive default: unused state encodings (a state register upset by a fault) return to IDLE
+TOGGLE LMS_Verify_top\.tot\[(1[4-9]|2[0-3])\]: # streaming hash byte count above 16 KiB: needs a message of 16 KiB to 16 MiB (MLW = 24); the longest input in the TB is the OTS public key hash, 8502 bytes

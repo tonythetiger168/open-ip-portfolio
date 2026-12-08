@@ -39,8 +39,9 @@ Up to 2^MLW - 55 bytes; longer messages wrap the hash length and fail.
 3 LM-OTS type of a signature differs from its key, 4 LMS type differs,
 5 leaf index q >= 2^h, 6 a signed public key has bad types,
 7 the computed root differs (forged or corrupted signature / message).
-A check stops the verification at the first bad field (later words are
-not taken). err_lvl is the level that failed.
+A check stops the verification at the first bad field. err_lvl is the
+level that failed. While idle both streams are taken and dropped, so a
+word left over from a rejected signature never reaches the next one.
 - start is taken when idle; clr aborts from any state and clears every
 register (the stream words not yet taken are left to the host).
 - One SHA-256 compression unit, one round per clock (65 clocks a block),
@@ -287,8 +288,8 @@ Five-metric coverage with Verilator 5.052 (`scripts/cov/run_cov.sh`); see [COVER
 
 | Scope | Test | Line | Toggle | FSM | SVA | Functional |
 |---|---|---|---|---|---|---|
-| core `rtl/LMS_Verify_top.sv` | not run | | | | | |
-| wrapper `rtl/LMS_Verify_apb.sv` | not run | | | | | |
+| core `rtl/LMS_Verify_top.sv` | pass | 203/203 (+1 excl.) | 11246/11246 (+20 excl.) | 47/47 | 10/10 | 49/49 |
+| wrapper `rtl/LMS_Verify_apb.sv` | pass | 83/83 | 2576/2576 | n/a | 30/30 | 87/87 |
 
 Core: tb/LMS_Verify_tb.sv runs every record of tb/LMS_Verify_vec.hex from scripts/lms/gen_vec.py: the two RFC 8554 test cases, real HSS signatures from pyhsslms, synthetic valid signatures for all 10 LMS and 8 LM-OTS types, message lengths 0..200, leaf indexes 0 and 2^h - 1, HSS with 3 and 8 levels and mixed n, and a rejection for every error code and every corrupted field, with random gaps on both streams; then clr in every phase and a reset mid-run.
 The Python model scripts/lms/lms_model.py is written from RFC 8554 and agrees with pyhsslms on real and corrupted signatures (scripts/lms/check_pyhsslms.py).

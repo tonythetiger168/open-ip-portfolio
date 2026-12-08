@@ -166,25 +166,36 @@ module LMS_Verify_top #(
   logic [3:0]   nL;                       // levels
   logic [2:0]   lvl;
   // current level's key, and the next level's (from the stream)
-  logic [31:0]  k_lms, k_ots, x_lms, x_ots;
+  // types: only the low 4 bits are kept (a stored type is always a supported one)
+  logic [3:0]   k_lms, k_ots, x_lms, x_ots;
+  logic         x_lok;                    // the next level's LMS type word is a supported type
   logic [127:0] k_I, x_I;
   logic [255:0] k_T, x_T;
-  wire          n24 = k_ots[3:0] >= 4'd5;
-  wire  [4:0]   hh = h_of(k_lms[3:0]);
+  wire          n24 = k_ots >= 4'd5;
+  wire  [4:0]   hh = h_of(k_lms);
   wire  [1:0]   lw = lw_of(k_ots[1:0]);
-  wire  [8:0]   pp = p_of(k_ots[3:0]);
-  wire  [3:0]   lsh = ls_of(k_ots[3:0]);
+  wire  [8:0]   pp = p_of(k_ots);
+  wire  [3:0]   lsh = ls_of(k_ots);
   wire  [255:0] nmask = n24 ? {{192{1'b1}}, 64'd0} : {256{1'b1}};
-  wire  [3:0]   nwd = n24 ? 4'd6 : 4'd8;  // words in an n-byte value
-  wire  [7:0]   wmax = 8'hFF >> (4'd8 - (4'd1 << lw));   // 2^w - 1
-  logic [31:0]  q;
-  logic [31:0]  node;
-  logic [11:0]  wc;                       // words taken in the current field
+  // 2^w - 1; the number of bytes (24, 32) and of words (6, 8) of an n-byte value
+  function automatic logic [7:0] wmax_of(input logic [1:0] l);
+    wmax_of = 8'hFF >> (4'd8 - (4'd1 << l));
+  endfunction
+  function automatic logic [5:0] nby_of(input logic n);
+    nby_of = n ? 6'd24 : 6'd32;
+  endfunction
+  function automatic logic [3:0] nwl_of(input logic n);   // last word index of an n-byte value
+    nwl_of = n ? 4'd5 : 4'd7;
+  endfunction
+  logic [24:0]  q;                        // leaf index, < 2^h
+  logic [25:0]  node;                     // tree node index, < 2^(h + 1)
+  wire  [25:0]  leaf = (26'd1 << hh) + {1'b0, q};   // the leaf's node index 2^h + q
+  logic [3:0]   wc;                       // words taken in the current field
   logic [8:0]   yi;                       // chain index i
   logic [7:0]   yj;                       // chain step j
   logic [271:0] S;                        // Q || Cksm, consumed w bits per chain
   logic [255:0] cs;                       // Q, consumed by the checksum
-  logic [15:0]  csum;
+  logic [12:0]  csum;                     // at most 8n / w (2^w - 1) = 8160
   logic [8:0]   cn;                       // checksum coefficients left
   logic [255:0] tmp;                      // chain value / tree node
   logic [255:0] sib;                      // path node
@@ -210,7 +221,12 @@ module LMS_Verify_top #(
   // byte feeders: fv (main) and zv (OTS public key values during the chains)
   logic [255:0] fv, zv;
   logic [5:0]   fn, zn;
-  wire  [63:0]  blen = {{(61 - MLW){1'b0}}, tot, 3'b000};
+  // byte k (0 = most significant) of the 64-bit bit length of the streaming hash
+  function automatic logic [7:0] lenb(input logic [MLW-1:0] t, input logic [2:0] k);
+    logic [63:0] b;
+    b = 64'(t) << 3;
+    lenb = b[{3'd7 - k, 3'd0} +: 8];
+  endfunction
   logic         push;
   logic [7:0]   pbyte;
   wire  [7:0]   fv_top = fv[255:248];
@@ -221,7 +237,7 @@ module LMS_Verify_top #(
     if (!fpend) begin
       if (hp == 2'd1) begin push = 1'b1; pbyte = 8'h80; end
       else if (hp == 2'd2) begin push = 1'b1; pbyte = 8'h00; end
-      else if (hp == 2'd3) begin push = 1'b1; pbyte = blen[{3'd7 - hpl, 3'd0} +: 8]; end
+      else if (hp == 2'd3) begin push = 1'b1; pbyte = lenb(tot, hpl); end
       else if (fn != 6'd0) begin push = 1'b1; pbyte = fv_top; end
       else if (zn != 6'd0) begin push = 1'b1; pbyte = zv_top; end
     end
@@ -229,8 +245,11 @@ module LMS_Verify_top #(
   wire          dpush = push && hp == 2'd0;  // a data byte (counted in the length)
 
   // chain block: I || u32(q) || u16(i) || u8(j) || tmp || padding
-  wire  [511:0] cblk = n24 ? {k_I, q, 7'd0, yi, yj, tmp[255:64], 8'h80, 64'd0, 64'd376}
-                           : {k_I, q, 7'd0, yi, yj, tmp, 8'h80, 64'd440};
+  function automatic logic [511:0] cblk_of(input logic n, input logic [127:0] i, input logic [24:0] qq,
+                                           input logic [8:0] ci, input logic [7:0] cj, input logic [255:0] t);
+    cblk_of = n ? {i, 7'd0, qq, 7'd0, ci, cj, t[255:64], 8'h80, 64'd0, 64'd376}
+                : {i, 7'd0, qq, 7'd0, ci, cj, t, 8'h80, 64'd440};
+  endfunction
   // 22-byte prefix I || u32(x) || u16(d), top aligned in fv
   function automatic logic [255:0] pre(input logic [127:0] i, input logic [31:0] x, input logic [15:0] d);
     pre = {i, x, d, 80'd0};
@@ -249,8 +268,6 @@ module LMS_Verify_top #(
   end
   assign m_ready = st == ST_MSG && fn == 6'd0 && !mlast || st == ST_IDLE;
   assign busy = st != ST_IDLE;
-  wire [5:0] nby = n24 ? 6'd24 : 6'd32;
-  wire [4:0] wcn = wc[4:0];
 
   task automatic fail(input logic [2:0] c);
     st <= ST_IDLE;
@@ -267,7 +284,7 @@ module LMS_Verify_top #(
       {sa, sb, sc, sd, se, sf, sg, sh} <= '0;
       srnd <= 7'd64; cfin <= 1'b0; csrc <= 1'b0;
       nL <= '0; lvl <= '0;
-      k_lms <= '0; k_ots <= '0; x_lms <= '0; x_ots <= '0;
+      k_lms <= '0; k_ots <= '0; x_lms <= '0; x_ots <= '0; x_lok <= 1'b0;
       k_I <= '0; x_I <= '0; k_T <= '0; x_T <= '0;
       q <= '0; node <= '0; wc <= '0; yi <= '0; yj <= '0;
       S <= '0; cs <= '0; csum <= '0; cn <= '0;
@@ -282,7 +299,7 @@ module LMS_Verify_top #(
       {sa, sb, sc, sd, se, sf, sg, sh} <= '0;
       srnd <= 7'd64; cfin <= 1'b0; csrc <= 1'b0;
       nL <= '0; lvl <= '0;
-      k_lms <= '0; k_ots <= '0; x_lms <= '0; x_ots <= '0;
+      k_lms <= '0; k_ots <= '0; x_lms <= '0; x_ots <= '0; x_lok <= 1'b0;
       k_I <= '0; x_I <= '0; k_T <= '0; x_T <= '0;
       q <= '0; node <= '0; wc <= '0; yi <= '0; yj <= '0;
       S <= '0; cs <= '0; csum <= '0; cn <= '0;
@@ -325,7 +342,7 @@ module LMS_Verify_top #(
           fpend <= 1'b0;
           fb <= '0;
         end else if (creq) begin
-          blk <= cblk;
+          blk <= cblk_of(n24, k_I, q, yi, yj, tmp);
           hin <= IV;
           {sa, sb, sc, sd, se, sf, sg, sh} <= IV;
           srnd <= 7'd0;
@@ -358,12 +375,14 @@ module LMS_Verify_top #(
         ST_IDLE: if (start) begin
           lvl <= '0;
           nL <= pk_L;
-          k_lms <= pk_lms; k_ots <= pk_ots; k_I <= pk_I; k_T <= pk_T;
+          k_lms <= pk_lms[3:0]; k_ots <= pk_ots[3:0]; k_I <= pk_I; k_T <= pk_T;
           ok <= 1'b0;
           err_code <= '0;
           err_lvl <= '0;
-          if (!(pk_L >= 4'd1 && pk_L <= 4'd8) || !pair_ok(pk_lms, pk_ots)) fail(E_PK);
-          else st <= ST_NSPK;
+          if (!(pk_L >= 4'd1 && pk_L <= 4'd8) || !pair_ok(pk_lms, pk_ots)) begin
+            fail(E_PK);
+            err_lvl <= '0;                       // lvl still holds the last run's level
+          end else st <= ST_NSPK;
         end
         ST_NSPK: if (s_take) begin
           if (s_data != {28'd0, nL - 4'd1}) fail(E_NSPK);
@@ -372,7 +391,7 @@ module LMS_Verify_top #(
         ST_Q: if (s_take) begin
           if ((s_data >> hh) != 32'd0) fail(E_Q);
           else begin
-            q <= s_data;
+            q <= s_data[24:0];
             // open the hash of the message: I || q || D_MESG
             hk <= IV; fcnt <= '0; tot <= '0;
             fv <= pre(k_I, s_data, D_MESG);
@@ -382,7 +401,7 @@ module LMS_Verify_top #(
         end
         ST_QPRE: st <= ST_OTS;            // the prefix is fed while the next word is checked
         ST_OTS: if (s_take) begin
-          if (s_data != k_ots) fail(E_OTS);
+          if (s_data != {28'd0, k_ots}) fail(E_OTS);
           else begin
             wc <= '0;
             st <= ST_C;
@@ -391,8 +410,8 @@ module LMS_Verify_top #(
         ST_C: if (s_take) begin             // C, fed to the message hash
           fv <= {s_data, 224'd0};
           fn <= 6'd4;
-          wc <= wc + 12'd1;
-          if (wcn == {1'b0, nwd} - 5'd1) begin
+          wc <= wc + 4'd1;
+          if (wc == nwl_of(n24)) begin
             wc <= '0;
             mlast <= 1'b0;
             if ({1'b0, lvl} == nL - 4'd1) st <= ST_MSG;
@@ -402,15 +421,15 @@ module LMS_Verify_top #(
         ST_PUB: if (s_take) begin           // the public key of the next level
           fv <= {s_data, 224'd0};
           fn <= 6'd4;
-          wc <= wc + 12'd1;
-          case (wcn)
-            5'd0: x_lms <= s_data;
-            5'd1: x_ots <= s_data;
-            5'd2, 5'd3, 5'd4, 5'd5: x_I[{2'd3 - wcn[1:0] + 2'd2, 5'd0} +: 32] <= s_data;
-            default: x_T[{3'd7 - (wcn[2:0] - 3'd6), 5'd0} +: 32] <= s_data;
+          wc <= wc + 4'd1;
+          case (wc)
+            4'd0: begin x_lms <= s_data[3:0]; x_lok <= lms_okt(s_data); end
+            4'd1: x_ots <= s_data[3:0];
+            4'd2, 4'd3, 4'd4, 4'd5: x_I[{2'd3 - wc[1:0] + 2'd2, 5'd0} +: 32] <= s_data;
+            default: x_T[{3'd7 - (wc[2:0] - 3'd6), 5'd0} +: 32] <= s_data;
           endcase
-          if (wcn == 5'd1 && !pair_ok(x_lms, s_data)) fail(E_SPK);
-          else if (wcn >= 5'd2 && wcn == ((x_ots[3:0] >= 4'd5) ? 5'd11 : 5'd13)) st <= ST_QFIN;
+          if (wc == 4'd1 && !(x_lok && pair_ok({28'd0, x_lms}, s_data))) fail(E_SPK);
+          else if (wc == (x_ots >= 4'd5 ? 4'd11 : 4'd13)) st <= ST_QFIN;
         end
         ST_MSG: begin
           if (m_take) begin
@@ -432,10 +451,10 @@ module LMS_Verify_top #(
               cs <= hk & nmask;
               S <= {hk & nmask, 16'd0};
               csum <= '0;
-              cn <= {nby, 3'd0} >> lw;     // u = 8n / w coefficients
+              cn <= {nby_of(n24), 3'd0} >> lw;   // u = 8n / w coefficients
             end
           end else begin
-            csum <= csum + {8'd0, wmax - (cs[255:248] >> (4'd8 - (4'd1 << lw)))};
+            csum <= csum + {5'd0, wmax_of(lw) - (cs[255:248] >> (4'd8 - (4'd1 << lw)))};
             cs <= cs << (4'd1 << lw);
             cn <= cn - 9'd1;
             if (cn == 9'd1) st <= ST_KPRE;
@@ -443,10 +462,10 @@ module LMS_Verify_top #(
         end
         ST_KPRE: begin
           // checksum into S, open the hash of the OTS public key: I || q || D_PBLC
-          if (n24) S[79:64] <= csum << lsh;
-          else S[15:0] <= csum << lsh;
+          if (n24) S[79:64] <= 16'(csum) << lsh;
+          else S[15:0] <= 16'(csum) << lsh;
           hk <= IV; fcnt <= '0; tot <= '0;
-          fv <= pre(k_I, q, D_PBLC);
+          fv <= pre(k_I, 32'(q), D_PBLC);
           fn <= 6'd22;
           yi <= '0;
           wc <= '0;
@@ -454,8 +473,8 @@ module LMS_Verify_top #(
         end
         ST_YR: if (s_take) begin            // y[i]
           tmp[{3'd7 - wc[2:0], 5'd0} +: 32] <= s_data;
-          wc <= wc + 12'd1;
-          if (wcn == {1'b0, nwd} - 5'd1) begin
+          wc <= wc + 4'd1;
+          if (wc == nwl_of(n24)) begin
             wc <= '0;
             yj <= S[271:264] >> (4'd8 - (4'd1 << lw));
             st <= ST_YC;
@@ -463,7 +482,7 @@ module LMS_Verify_top #(
         end
         ST_YC: begin
           if (!cw) begin
-            if (yj == wmax) st <= ST_YZ;
+            if (yj == wmax_of(lw)) st <= ST_YZ;
             else begin
               creq <= 1'b1;               // H(I || q || i || j || tmp)
               cw <= 1'b1;
@@ -475,7 +494,7 @@ module LMS_Verify_top #(
         end
         ST_YZ: if (zn == 6'd0 && fn == 6'd0) begin
           zv <= tmp;
-          zn <= nby;
+          zn <= nby_of(n24);
           S <= S << (4'd1 << lw);
           yi <= yi + 9'd1;
           if (yi == pp - 9'd1) st <= ST_KFIN;
@@ -486,25 +505,25 @@ module LMS_Verify_top #(
           st <= ST_LT;
         end
         ST_LT: if (s_take) begin
-          if (s_data != k_lms) fail(E_LMS);
+          if (s_data != {28'd0, k_lms}) fail(E_LMS);
           else st <= ST_LPRE;
         end
         ST_LPRE: if (hs_idle && hp == 2'd0) begin
           // Kc -> tmp; leaf: I || u32(2^h + q) || D_LEAF || Kc
           tmp <= hk & nmask;
           hk <= IV; fcnt <= '0; tot <= '0;
-          fv <= pre(k_I, (32'd1 << hh) + q, D_LEAF);
+          fv <= pre(k_I, {6'd0, leaf}, D_LEAF);
           fn <= 6'd22;
-          node <= (32'd1 << hh) + q;
+          node <= leaf;
           pk <= '0;
           ph <= 2'd0;
           st <= ST_NFEED;
         end
         ST_NFEED: if (fn == 6'd0) begin
           case (ph)
-            2'd0: begin fv <= tmp; fn <= nby; ph <= 2'd3; end            // leaf: Kc
-            2'd1: begin fv <= odd ? sib : tmp; fn <= nby; ph <= 2'd2; end // left
-            2'd2: begin fv <= odd ? tmp : sib; fn <= nby; ph <= 2'd3; end // right
+            2'd0: begin fv <= tmp; fn <= nby_of(n24); ph <= 2'd3; end            // leaf: Kc
+            2'd1: begin fv <= odd ? sib : tmp; fn <= nby_of(n24); ph <= 2'd2; end // left
+            2'd2: begin fv <= odd ? tmp : sib; fn <= nby_of(n24); ph <= 2'd3; end // right
             default: begin hp <= 2'd1; hpl <= '0; st <= ST_NWAIT; end
           endcase
         end
@@ -529,13 +548,13 @@ module LMS_Verify_top #(
         end
         ST_PR: if (s_take) begin            // path[pk]
           sib[{3'd7 - wc[2:0], 5'd0} +: 32] <= s_data;
-          wc <= wc + 12'd1;
-          if (wcn == {1'b0, nwd} - 5'd1) st <= ST_NPRE;
+          wc <= wc + 4'd1;
+          if (wc == nwl_of(n24)) st <= ST_NPRE;
         end
         ST_NPRE: begin
           // I || u32(node / 2) || D_INTR || left || right; an odd node is a right child
           hk <= IV; fcnt <= '0; tot <= '0;
-          fv <= pre(k_I, node >> 1, D_INTR);
+          fv <= pre(k_I, {7'd0, node[25:1]}, D_INTR);
           fn <= 6'd22;
           odd <= node[0];
           node <= node >> 1;

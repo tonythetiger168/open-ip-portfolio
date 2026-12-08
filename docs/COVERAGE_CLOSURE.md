@@ -54,13 +54,13 @@ design. Each one is listed in `scripts/cov/exclude/<P>.txt` (and
 `default:` item of a partially-encoded enum, a tie-off that is constant by
 construction, and the upper bits of a counter whose largest load is below
 the next power of two. SVA and functional coverage have no exclusions. Among
-the 142 IPs below, the only FSM exclusions are two arcs in IO_LINK (S_IDLE to
+the 143 IPs below, the only FSM exclusions are two arcs in IO_LINK (S_IDLE to
 S_TA, and S_SUM to S_IDLE) and one in RAPIDIO (E_RX to E_TX); the SoC
 subsystem IPs have their own list (see that section).
 
-Totals, summed from the 284 `score.json` files cited below: 129 line points
-out of 16122, 4867 toggle points out of 234282, and 3 FSM points out of 3074
-for the cores; 523 toggle points out of 139404 for the wrappers.
+Totals, summed from the 286 `score.json` files cited below: 114 line points
+out of 15995, 4805 toggle points out of 244914, and 3 FSM points out of 3009
+for the cores; 333 toggle points out of 141776 for the wrappers.
 
 Verilator leaves signals wider than 256 bits out of toggle coverage by
 default. An IP with wider buses (UCIe: 544-bit flits, Ethernet_RS_FEC:
@@ -140,6 +140,12 @@ local `scripts/cov/run_cov.sh` run on 2026-11-10 (Verilator 5.052).
 DDR4, DDR4_AXI, GDDR7, HBM3E and LPDDR5X (cores and wrappers) were re-measured with a local
 `scripts/cov/run_cov.sh` run on 2026-11-27 (Verilator 5.054), after the line commands and the MR
 file were folded into them and the four `*_Lite` cores were removed.
+LMS_Verify and Root_of_Trust v1.1 (cores and wrappers) were measured with a local
+`scripts/cov/run_cov.sh` run on 2026-12-08 (Verilator 5.054). The LMS_Verify exclusions are
+the `default:` item of its state machine (line) and bits 14-23 of the hashed byte counter `tot`
+(toggle: they need a hashed input of 16 KiB or more, that is a message that long; the longest
+input in the TB is an LM-OTS public key hash of 8502 bytes, so these bits are reachable but not
+simulated).
 
 Eleven cores are in the tree and in this closed set, and have no release zip
 yet. They are the README rows marked not yet packaged (`releases/` holds the
@@ -230,6 +236,7 @@ buffer-address bits and the stop bit) and the two FSM arcs above
 | JESD204C | 74/74 | 1298/1298 | 18/18 | 9/9 | 41/41 | pass |
 | JTAG | 86/86 | 150/150 | 48/48 | 6/6 | 83/83 | pass |
 | LIN | 131/131 | 1256/1256 | 29/29 | 11/11 | 132/132 | pass |
+| LMS_Verify | 202/203 (+1 excl.) | 11226/11246 (+20 excl.) | 47/47 | 10/10 | 49/49 | pass |
 | LPDDR | 90/92 (+2 excl.) | 578/612 (+34 excl.) | 30/30 | 28/28 | 69/69 | pass |
 | LPDDR4 | 114/118 (+4 excl.) | 1119/1336 (+217 excl.) | 24/24 | 26/26 | 70/70 | pass |
 | LPDDR5 | 108/112 (+4 excl.) | 1636/2040 (+404 excl.) | 24/24 | 26/26 | 67/67 | pass |
@@ -261,7 +268,7 @@ buffer-address bits and the stop bit) and the two FSM arcs above
 | RAPIDIO | 200/201 (+1 excl.) | 2665/2770 (+105 excl.) | 16/17 (+1 excl.) | 14/14 | 43/43 | pass |
 | RFFE | 70/70 | 236/236 | 16/16 | 10/10 | 83/83 | pass |
 | RGMII | 23/23 | 624/624 | n/a | 7/7 | 56/56 | pass |
-| Root_of_Trust | 169/170 (+1 excl.) | 4548/4548 | 46/46 | 16/16 | 57/57 | pass |
+| Root_of_Trust | 191/192 (+1 excl.) | 5614/5614 | 52/52 | 18/18 | 64/64 | pass |
 | SAS | 142/142 | 1050/1050 | 50/50 | 6/6 | 64/64 | pass |
 | SAS_4__Serial_Attached_SCSI_ | 154/154 | 1618/1618 | 57/57 | 6/6 | 95/95 | pass |
 | SATA | 228/228 | 1474/1474 | 75/75 | 5/5 | 64/64 | pass |
@@ -301,7 +308,7 @@ buffer-address bits and the stop bit) and the two FSM arcs above
 | eUSB2 | 107/108 (+1 excl.) | 394/394 | 16/16 | 6/6 | 74/74 | pass |
 | xSPI | 83/83 | 810/810 | 15/15 | 9/9 | 60/60 | pass |
 
-Totals: line 15993/16122 (+129 excluded), toggle 229415/234282 (+4867 excluded), fsm 3071/3074 (+3 excluded), sva 1807/1807, functional 13165/13165.
+Totals: line 15881/15995 (+114 excluded), toggle 240109/244914 (+4805 excluded), fsm 3006/3009 (+3 excluded), sva 1809/1809, functional 13047/13047.
 
 For the IPs rebuilt last (UniPro, DisplayPort2, SAS-4, SATA, the clone
 rewrites and the memory family), the checker was also tested with deliberate
@@ -388,6 +395,7 @@ machine, so FSM is n/a.
 | JESD204C_apb | 46/46 | 1094/1094 | n/a | 12/12 | 90/90 | pass |
 | JTAG_apb | 19/19 | 402/402 | n/a | 7/7 | 23/23 | pass |
 | LIN_apb | 52/52 | 1256/1256 | n/a | 17/17 | 115/115 | pass |
+| LMS_Verify_apb | 83/83 | 2576/2576 | n/a | 30/30 | 87/87 | pass |
 | LPDDR4_apb | 33/33 | 810/816 (+6 excl.) | n/a | 11/11 | 42/42 | pass |
 | LPDDR5X_apb | 37/37 | 1084/1086 (+2 excl.) | n/a | 11/11 | 50/50 | pass |
 | LPDDR5_apb | 33/33 | 812/818 (+6 excl.) | n/a | 11/11 | 42/42 | pass |
@@ -419,7 +427,7 @@ machine, so FSM is n/a.
 | RAPIDIO_apb | 68/68 | 1774/1774 | n/a | 23/23 | 98/98 | pass |
 | RFFE_apb | 40/40 | 664/664 | n/a | 15/15 | 68/68 | pass |
 | RGMII_apb | 36/36 | 498/498 | n/a | 11/11 | 60/60 | pass |
-| Root_of_Trust_apb | 51/51 | 2034/2034 | n/a | 18/18 | 69/69 | pass |
+| Root_of_Trust_apb | 57/57 | 2192/2192 | n/a | 20/20 | 82/82 | pass |
 | SAS_4__Serial_Attached_SCSI__apb | 20/20 | 406/406 | n/a | 7/7 | 25/25 | pass |
 | SAS_apb | 19/19 | 402/402 | n/a | 7/7 | 23/23 | pass |
 | SATA_apb | 19/19 | 402/402 | n/a | 7/7 | 23/23 | pass |
@@ -459,7 +467,7 @@ machine, so FSM is n/a.
 | eUSB2_apb | 20/20 | 406/406 | n/a | 7/7 | 25/25 | pass |
 | xSPI_apb | 20/20 | 472/472 | n/a | 7/7 | 33/33 | pass |
 
-Totals: line 4957/4957, toggle 138881/139404 (+523 excluded), fsm 0/0, sva 1833/1833, functional 7610/7610.
+Totals: line 4956/4956, toggle 141443/141776 (+333 excluded), fsm 0/0, sva 1835/1835, functional 7580/7580.
 
 ## SoC subsystem IPs
 

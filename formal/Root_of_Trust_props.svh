@@ -39,6 +39,9 @@
   wire fa_scrap = !(f_pg && otp_addr == O_SCRAP) || tgt == S_SCRAP && otp_wdata == 32'hFFFF_FFFF;
   // an image is taken only in DEV or PROD before the boot decision
   wire fa_img   = !img_ready || boot_dev && !boot_done;
+  // a signature word is taken only in a post-quantum boot, after the image
+  // and before the decision
+  wire fa_sig   = !sig_ready || ms == M_PQV && boot_pq && boot_dev && !boot_done;
   // no OTP program outside the command and transition states
   wire fa_pgst  = !f_pg || ms == M_PG || ms == M_TRPG;
   always @(*) if (f_chk) assert (fa_state);
@@ -54,3 +57,4 @@
   always @(*) if (f_chk) assert (fa_scrap);
   always @(*) if (f_chk) assert (fa_img);
   always @(*) if (f_chk) assert (fa_pgst);
+  always @(*) if (f_chk) assert (fa_sig);

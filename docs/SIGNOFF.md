@@ -33,7 +33,8 @@ not a timing sign-off.
 | ML-DSA 1.0 | clean | 100% / 100% | 40 sampled: 35 killed, 5 equivalent (8 equivalent listed) | exhaustive arithmetic: pass (see below) | 135.6 kGE logic (3874 flip-flops) + 503 kbit RAM | 59 gate levels |
 | Ethernet RS-FEC 1.0 | clean | 100% / 100% | 40/40 killed (6 equivalent listed) | exhaustive arithmetic: pass (see below) | 366.9 kGE (3661 flip-flops) | 82 gate levels |
 | Ethernet PCS 1.0 | clean | 100% / 100% | 40/40 killed (3 equivalent listed) | exhaustive functions and gearboxes: pass (see below) | 63.4 kGE (2773 flip-flops) + 2 RS-FEC cores | 40 gate levels (82 in the RS-FEC) |
-| Root of Trust 1.0 | clean | 100% / 100% | 40/40 killed (1 equivalent listed) | bounded proof, 13 properties, depth 24 | 27.2 kGE (1783 flip-flops) | 74 gate levels |
+| Root of Trust 1.1 | clean | 100% / 100% | ROTMUT | bounded proof, 14 properties, depth 24 (LMS engine cut, see below) | 30.7 kGE (2274 flip-flops) + 1 LMS_Verify core | 74 gate levels (76 in the LMS_Verify) |
+| LMS / HSS verifier 1.0 | clean | 100% / 100% | LMSMUT | none (see below) | 68.1 kGE (4316 flip-flops) | 76 gate levels |
 | SHA-3 1.0 | clean | 100% / 100% | 32/32 killed (every site; none equivalent) | bounded proof, 7 properties, depth 30, and k-induction (any depth) | 51.4 kGE (1620 flip-flops) | 20 gate levels |
 | AES-GCM 1.0 | clean | 100% / 100% | 40/40 killed (6 equivalent listed) | bounded proof, 12 properties, depth 24 (reduced AES, see below) | 49.9 kGE (1619 flip-flops) | 56 gate levels |
 | TRNG 1.0 | clean | 100% / 100% | 40/40 killed, Icarus flow (13 equivalent listed) | bounded proof, 7 properties, depth 20 | 21.4 kGE (1431 flip-flops) | 74 gate levels |
@@ -67,7 +68,7 @@ Formal properties:
   bi_en and reset are free: the host may send any beat stream, with or
   without credits. k-induction does not close within 4 steps, so the result
   is the bounded one.
-- **Root of Trust** (`formal/Root_of_Trust_props.svh`, 13 properties): the
+- **Root of Trust** (`formal/Root_of_Trust_props.svh`, 14 properties): the
   control state is legal; the device key is out only after a verified boot
   in DEV or PROD and is zero otherwise; the CPU runs in DEV and PROD only
   with the key, in TEST and RMA without, never in RAW, SCRAP or INVALID;
@@ -77,7 +78,10 @@ Formal properties:
   command; a command programs only a word open in the current state; the
   lifecycle and scrap words are programmed only by a transition, with a
   legal target and the right value, and never after three wrong tokens; an
-  image is taken only in DEV or PROD before the boot decision. The OTP
+  image is taken only in DEV or PROD before the boot decision; a
+  signature word is taken only in a post-quantum boot, after the image and
+  before the decision. The LMS_Verify engine is cut out under FORMAL: its
+  outputs are free, so the properties hold whatever it decides. The OTP
   data, commands, tokens, image words and the escalation input are all
   free: the OTP may return anything, and any command sequence is tried.
 - **TRNG** (`formal/TRNG_props.svh`, 7 properties, 8-sample window): shadow
@@ -286,6 +290,17 @@ Changes made for this bar:
   through reset, no test looked at the outputs during reset, and no test
   compared the raw samples with the ring oscillator inputs (the testbench
   now checks every one against the synchronized XOR three clocks earlier).
+- LMS / HSS verifier 1.0 is new (RFC 8554 / SP 800-208, post-quantum
+  firmware signatures, as CNSA 2.0 asks for firmware signing), and Root of
+  Trust 1.1 uses it for a post-quantum secure boot. The vectors come from
+  RFC 8554's two test cases, the pyhsslms reference implementation and an
+  independent Python model (scripts/lms/lms_model.py, cross-checked with
+  pyhsslms); the checker has its own SystemVerilog model. The APB wrapper
+  test found a bug the core test had missed: a bad public key after a
+  failure at a lower level reported the previous run's `err_lvl`; fixed,
+  and the core test now runs that order. No formal proof yet: its
+  properties would be about the hash chains, which a SAT solver does not
+  reach in a useful depth.
 - Root of Trust 1.0 is new. Mutation testing found a read-strobe register
   that only repeated `otp_req`: removed, the OTP handshake now uses
   `otp_req` / `otp_ack` directly. It also found two test gaps, now closed:
@@ -390,6 +405,11 @@ These need tools, data or documents this repository does not have:
   partner's K-bit timing rules beyond the switch on a received K; the
   engines run 15 clocks per block, far from link rate; no side-channel or
   fault countermeasures. Formal covers one stream at depth 10.
+- **LMS / HSS verifier.** Verification only (signing stays off chip, as
+  SP 800-208 requires for stateful keys); SHAKE parameter sets (SP 800-208
+  types 15-24) are not supported; one SHA-256 core of 65 clocks a block, so
+  a W=8 level with n = 32 takes up to about 4.4 million clocks (265 chains
+  of up to 255 hashes), about half that on average.
 - **Root of Trust.** The OTP is a model, with no ECC; there is no
   entropy source, attestation signature (the key is for a crypto engine
   on the sideload port), glitch or clock monitor, or masking of the
@@ -406,7 +426,7 @@ These need tools, data or documents this repository does not have:
 - **Timing closure.** No foundry standard-cell library, no STA with
   constraints and corners. The deepest paths (Ethernet RS-FEC 82 levels in
   the Berlekamp-Massey step; CXL 82; PCIe 64 in the transmit scheduler; ML-KEM 53 in
-  the compress stage; ML-DSA 59; Root of Trust 74 in the SHA-256 round; AES-GCM 56; SPDM 75 in the request decoder; UCIe 44) would need pipelining for a GHz-class clock in a
+  the compress stage; ML-DSA 59; Root of Trust 74 in the SHA-256 round; LMS / HSS verifier 76 in the SHA-256 round and the byte feeder; AES-GCM 56; SPDM 75 in the request decoder; UCIe 44) would need pipelining for a GHz-class clock in a
   modern node.
 - **Memories.** The replay and receive buffers are flip-flop arrays (most of
   the flip-flops counted above); a product would use SRAM macros, with BIST.

@@ -62,8 +62,27 @@ synth = lambda lv, **kw: M.synth(lv, rnd=rb, **kw)
 combos = [(5, 1), (6, 2), (7, 3), (8, 1), (9, 2), (10, 5), (11, 6), (12, 7), (13, 5), (14, 6), (5, 4), (10, 8)]
 if QUICK:
     combos = [(5, 2), (10, 6), (9, 1)]
+def raw_cksm(pub, sig, msg):
+    """the checksum sum of level 0 before the shift (the 13-bit counter of the core)"""
+    I = pub[12:28]
+    q, ot = struct.unpack('>II', sig[4:12])
+    n, w, p, ls = M.OTS[ot]
+    Q = M.H(I + M.u32(q) + M.D_MESG + sig[12:12 + n] + msg, n)
+    return sum((1 << w) - 1 - M.coef(Q, i, w) for i in range(n * 8 // w))
+
+
 for lt, ot in combos:
-    pub, sig, msg = synth([(lt, ot)], msg=rb(random.randint(0, 9)))
+    if (lt, ot) == (5, 4):
+        # w = 8, n = 32: a checksum sum of 4096 or more (the counter's top bit)
+        while True:
+            pub, sig, msg = synth([(lt, ot)], msg=rb(6))
+            if raw_cksm(pub, sig, msg) >= 4096:
+                break
+        add_sig(pub, sig, msg, 'synth %d/%d, checksum >= 4096' % (lt, ot))
+        continue
+    # h = 25: all-ones leaf index and a 0101 pattern, so every index bit rises and falls
+    qs = {9: [(1 << 25) - 1], 14: [0x0AAAAAA]}.get(lt)
+    pub, sig, msg = synth([(lt, ot)], msg=rb(random.randint(0, 9)), qs=qs)
     add_sig(pub, sig, msg, 'synth %d/%d' % (lt, ot))
 # leaf index extremes, message lengths 0..9 and a few blocks
 pub, sig, msg = synth([(5, 2)], qs=[31]); add_sig(pub, sig, msg, 'q = 2^h - 1')
@@ -76,6 +95,8 @@ if not QUICK:
     pub, sig, msg = synth([(5, 1), (10, 5), (5, 2), (10, 6), (5, 1), (10, 5), (5, 2), (10, 6)])
     add_sig(pub, sig, msg, 'HSS L8')
     pub, sig, msg = synth([(10, 5), (5, 1)]); add_sig(pub, sig, msg, 'HSS L2 24 -> 32')
+    for k in range(2):
+        pub, sig, msg = synth([(5, 1), (5, 2)]); add_sig(pub, sig, msg, 'HSS L2 32 -> 32')
 
 # rejections
 base = synth([(5, 2), (10, 6)])
@@ -111,6 +132,8 @@ mut('spk ots type 9', lambda pk, st, mw: st.__setitem__(12, 9))
 mut('spk mixed n', lambda pk, st, mw: st.__setitem__(12, 2))
 mut('spk lms type 4', lambda pk, st, mw: st.__setitem__(11, 4))
 mut('pk L 0', lambda pk, st, mw: pk.__setitem__('L', 0))
+mut('pk L 5, Nspk 1', lambda pk, st, mw: pk.__setitem__('L', 5))
+mut('pk types high bits', lambda pk, st, mw: (pk.__setitem__('lms', 0xFFFFFFF5), pk.__setitem__('ots', 0xFFFFFFF3)))
 mut('pk L 9', lambda pk, st, mw: pk.__setitem__('L', 9))
 mut('pk lms bad', lambda pk, st, mw: pk.__setitem__('lms', 0x105))
 mut('pk ots bad', lambda pk, st, mw: pk.__setitem__('ots', 0x102))
