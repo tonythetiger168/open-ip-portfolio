@@ -230,7 +230,7 @@ setup_tools.sh           installs yosys and iverilog 13.0 if missing
 | Protocol | Build | Standalone package |
 |---|---|---|
 | AES-GCM (SP 800-38D, AES-128 / AES-256) | `make -f Makefile.AES_GCM sim` | [open_ip_AES_GCM.zip](releases/open_ip_AES_GCM.zip) |
-| CSE | `make -f Makefile.CSE sim` | [open_ip_CSE.zip](releases/open_ip_CSE.zip) |
+| CSE: AES-128 / AES-192 / AES-256 block cipher (FIPS-197; AES-256 for CNSA 2.0) | `make -f Makefile.CSE sim` | [open_ip_CSE.zip](releases/open_ip_CSE.zip) |
 | Crypto (Security Engine) | `make -f Makefile.Crypto___Security_Engine sim` | [open_ip_Crypto___Security_Engine.zip](releases/open_ip_Crypto___Security_Engine.zip) |
 | LMS / HSS signature verifier (RFC 8554, SP 800-208 post-quantum firmware signing) | `make -f Makefile.LMS_Verify sim` | [open_ip_LMS_Verify.zip](releases/open_ip_LMS_Verify.zip) |
 | ML-DSA (FIPS 204 post-quantum signatures) | `make -f Makefile.ML_DSA sim` | [open_ip_ML_DSA.zip](releases/open_ip_ML_DSA.zip) |
@@ -464,7 +464,7 @@ or as a terminal chat on the Claude API (`python3 agent/chat.py`).
   attribution-artifact region (rx_err arms now zero-attributed, lines
   159-176 waived with execution proven by shadow-verified echo frames);
   waiver-adjusted closure remains 100%
-- Highlights: real AES-128 (CSE, NIST vectors) reused by HDCP 2.3;
+- Highlights: real AES (CSE: AES-128, -192 and -256 with NIST vectors; its AES-128 datapath is reused by HDCP 2.3);
   real SHA-256+HMAC (Crypto, RFC 4231 vectors); parameterized serial bit
   rate (`BIT_CLKS`) on SAS/SATA/SDIO/UFS/SAS-4 with functional
   coverage at BIT_CLKS=4; `ram_style="block"` attributes on large memories

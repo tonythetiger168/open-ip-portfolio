@@ -59,8 +59,8 @@ S_TA, and S_SUM to S_IDLE) and one in RAPIDIO (E_RX to E_TX); the SoC
 subsystem IPs have their own list (see that section).
 
 Totals, summed from the 286 `score.json` files cited below: 114 line points
-out of 15995, 4805 toggle points out of 244914, and 3 FSM points out of 3009
-for the cores; 333 toggle points out of 141776 for the wrappers.
+out of 16598, 5171 toggle points out of 268642, and 3 FSM points out of 3031
+for the cores; 333 toggle points out of 143068 for the wrappers.
 
 Verilator leaves signals wider than 256 bits out of toggle coverage by
 default. An IP with wider buses (UCIe: 544-bit flits, Ethernet_RS_FEC:
@@ -108,6 +108,10 @@ core and wrapper runs, so those bits are scored too.
   0x06 (SHA3) or 0x1F (SHAKE), so bits 1 and 2 never fall and bits 5-7
   never rise; and bit 1 of the last rate lane (17, 16, 12, 8, 20 or 16) is
   always clear.
+* CSE 2.0: the 35 toggle exclusions are constant bits of the key
+  schedule control. Nk (4, 6, 8), Nr (10, 12, 14), the key word index
+  (starts at Nk, steps by 4), i mod Nk (always even, below 8) and
+  4 (Nr + 1) (44, 52, 60) each have bits that never change.
 * SPDM 2.0: the 355 toggle exclusions are bits that the design never
   changes, or that no test can reach:
   - error-code and version-byte bits that every code sent leaves fixed;
@@ -199,7 +203,7 @@ buffer-address bits and the stop bit) and the two FSM arcs above
 | CCIX_Cache_Coherent_Interconnect | 114/114 | 606/606 | 29/29 | 5/5 | 127/127 | pass |
 | CHI | 53/53 | 1492/1492 | n/a | 5/5 | 93/93 | pass |
 | CPRI_v8_0__eCPRI_over_CPR_ | 244/244 | 634/634 | 7/7 | 6/6 | 299/299 | pass |
-| CSE | 182/182 | 1386/1386 | 8/8 | 5/5 | 41/41 | pass |
+| CSE | 207/207 | 2255/2290 (+35 excl.) | 8/8 | 5/5 | 67/67 | pass |
 | CSI_2 | 53/53 | 508/520 (+12 excl.) | 23/23 | 8/8 | 334/334 | pass |
 | CXL | 194/194 | 3134/3134 | 6/6 | 8/8 | 472/472 | pass |
 | CXS_CCIX_Stream_Interface | 81/81 | 1244/1244 | 14/14 | 4/4 | 55/55 | pass |
@@ -318,7 +322,7 @@ buffer-address bits and the stop bit) and the two FSM arcs above
 | eUSB2 | 107/108 (+1 excl.) | 394/394 | 16/16 | 6/6 | 74/74 | pass |
 | xSPI | 83/83 | 810/810 | 15/15 | 9/9 | 60/60 | pass |
 
-Totals: line 15881/15995 (+114 excluded), toggle 240109/244914 (+4805 excluded), fsm 3006/3009 (+3 excluded), sva 1809/1809, functional 13047/13047.
+Totals: line 16484/16598 (+114 excluded), toggle 263471/268642 (+5171 excluded), fsm 3028/3031 (+3 excluded), sva 1824/1824, functional 13143/13143.
 
 For the IPs rebuilt last (UniPro, DisplayPort2, SAS-4, SATA, the clone
 rewrites and the memory family), the checker was also tested with deliberate
@@ -358,7 +362,7 @@ machine, so FSM is n/a.
 | CCIX_Cache_Coherent_Interconnect_apb | 35/35 | 998/998 | n/a | 12/12 | 61/61 | pass |
 | CHI_apb | 19/19 | 1166/1166 | n/a | 7/7 | 27/27 | pass |
 | CPRI_v8_0__eCPRI_over_CPR__apb | 33/33 | 592/592 | n/a | 11/11 | 52/52 | pass |
-| CSE_apb | 41/41 | 1274/1274 | n/a | 15/15 | 59/59 | pass |
+| CSE_apb | 41/41 | 1290/1290 | n/a | 16/16 | 67/67 | pass |
 | CSI_2_apb | 26/26 | 600/612 (+12 excl.) | n/a | 8/8 | 33/33 | pass |
 | CXL_apb | 34/34 | 1132/1132 | n/a | 12/12 | 83/83 | pass |
 | CXS_CCIX_Stream_Interface_apb | 38/38 | 1334/1334 | n/a | 14/14 | 59/59 | pass |
@@ -447,7 +451,7 @@ machine, so FSM is n/a.
 | SGMII_apb | 26/26 | 616/616 | n/a | 11/11 | 40/40 | pass |
 | SHA3_apb | 44/44 | 1006/1006 | n/a | 15/15 | 66/66 | pass |
 | SMBus_apb | 26/26 | 558/558 | n/a | 9/9 | 40/40 | pass |
-| SPDM_apb | 71/71 | 2942/2948 (+6 excl.) | n/a | 33/33 | 99/99 | pass |
+| SPDM_apb | 87/87 | 4218/4224 (+6 excl.) | n/a | 39/39 | 115/115 | pass |
 | SPI_apb | 21/21 | 440/440 | n/a | 11/11 | 28/28 | pass |
 | SPMI_apb | 28/28 | 518/518 | n/a | 8/8 | 42/42 | pass |
 | TRNG_apb | 36/36 | 912/914 (+2 excl.) | n/a | 16/16 | 50/50 | pass |
@@ -477,7 +481,7 @@ machine, so FSM is n/a.
 | eUSB2_apb | 20/20 | 406/406 | n/a | 7/7 | 25/25 | pass |
 | xSPI_apb | 20/20 | 472/472 | n/a | 7/7 | 33/33 | pass |
 
-Totals: line 4956/4956, toggle 141443/141776 (+333 excluded), fsm 0/0, sva 1835/1835, functional 7580/7580.
+Totals: line 4972/4972, toggle 142735/143068 (+333 excluded), fsm 0/0, sva 1842/1842, functional 7604/7604.
 
 ## SoC subsystem IPs
 

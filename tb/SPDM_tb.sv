@@ -365,6 +365,9 @@ module SPDM_tb;
     int c0;
     logic [7:0] d;
     logic l, ok;
+    if ($test$plusargs("dbg"))
+      $display("%t directed: busy %b st %0d drain %b conn %0d rq_ready %b rs_valid %b", $time, busy,
+               u_dut.st, u_dut.drain, conn, rq_ready, rs_valid);
     // a command while a request is received or answered is refused
     @(negedge clk); rq_valid = 1'b1; rq_data = 8'h10; rq_last = 1'b0;
     @(negedge clk); rq_data = 8'h84;

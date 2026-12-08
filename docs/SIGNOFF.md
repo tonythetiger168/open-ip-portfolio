@@ -96,31 +96,51 @@ Formal properties:
   (changing at any clock), en and ready are all free. A seed (512 samples)
   lies beyond the bound, so the output side is checked by the simulation
   checker, which recomputes every seed with its own SHA-256.
-- **SPDM** (`formal/SPDM_props.svh`, 15 properties, 2 measurement indices,
-  64-byte chain store). The three SHA-3 transcript engines and the ML-DSA
-  engine are cut: their outputs are free at every clock, so the result
-  holds whatever they answer, and the engines themselves are checked in
-  their own rows. The properties are:
-  - the control state and the response segment are legal;
+- **SPDM** (`formal/SPDM_props.svh`, 20 properties, 2 measurement indices,
+  64-byte chain store). These engines are cut, so their outputs are free
+  at every clock:
+  - the SHA-3 transcript engines and the session sponge;
+  - the key schedule;
+  - the record layer, with AES-GCM;
+  - ML-DSA and ML-KEM.
+
+  The result holds whatever they answer. The engines themselves are
+  checked in their own rows and in simulation. There is one assumption:
+  the record layer drops every secured record while there is no session,
+  and simulation checks that contract. The properties are:
+  - the control state, the response segment and the response kind are
+    legal;
   - a request byte is taken only when idle or receiving, and never while
     a response byte, a public-key word or a random word is offered;
+  - a secured response comes only out of the record layer;
   - the public key goes out only with a key;
   - random words are taken only for a nonce or signing randomness;
   - ML-DSA starts only to sign with a key, or for KeyGen;
-  - a signing sequence belongs to CHALLENGE_AUTH or a signed MEASUREMENTS,
-    with a key;
+  - ML-KEM Encaps runs only for KEY_EXCHANGE with a KEM negotiated, and
+    the encapsulation key streams only then;
+  - a signing sequence belongs to CHALLENGE_AUTH, a signed MEASUREMENTS
+    or KEY_EXCHANGE_RSP, with a key;
+  - an IDE key-port command comes only from a secured request in an
+    established session. The commands are one-hot, and the key is on
+    the port only with KEY_PROG;
+  - there is no session ID without a session, and a session exists only
+    on a 1.4 connection;
   - there is no key while KeyGen runs;
   - negotiated algorithms exist only once ALGORITHMS was sent;
-  - only the five ERROR codes (0x01, 0x04, 0x07, 0x0D, 0x41) are ever chosen;
-  - an ERROR pulse comes with a response;
-  - a request cut by clr is drained only while idle.
+  - only the design's ERROR codes are ever chosen, and an ERROR pulse
+    comes with a response;
+  - a request cut by clr is drained only while idle;
+  - a request being decoded holds at least one byte, unless it came
+    secured (an empty record is decoded to an error).
 
-  Requests of any length and content, commands, clr, random words and
-  back-pressure are all free. Depth 24 takes a short request through
-  decode into its response. k-induction does not close within 4 steps, so
-  the result is the bounded one. The message contents (transcripts and
-  signatures) are checked in simulation instead, against the reference
-  model and the checker's own SHA3-384.
+  Requests of any length and content, commands, clr, random words,
+  secured-message flags and back-pressure are all free. Depth 24 takes a
+  short request through decode into its response. k-induction does not
+  close within 4 steps, so the result is the bounded one. The message
+  contents (transcripts, signatures, keys and encrypted records) are
+  checked in simulation instead: against the reference model, which seals
+  every record with AES-GCM, and against the checker's own SHA3-384 and
+  HMAC.
 
 - **SHA-3** (`formal/SHA3_props.svh`, 7 properties): the control, return
   and mode registers are legal; the lane index stays inside the rate block
@@ -292,9 +312,11 @@ Changes made for this bar:
 
   The 1.4 model is `scripts/spdm/spdm14_ref.py`, with its key schedule
   and record layer taken from libspdm. The checker
-  (`tb/cov/SPDM_sva.sv`) has its own SHA-3, HMAC, ML-KEM and ML-DSA
-  buffer shadows and predicts every response byte, including the
-  encrypted ones. The APB wrapper test found a test deadlock: a
+  (`tb/cov/SPDM_sva.sv`) has its own SHA-3 and HMAC, and shadows of the
+  ML-KEM and ML-DSA buffers. It predicts every plaintext response byte,
+  including KEY_EXCHANGE_RSP and its ResponderVerifyData. Secured records
+  are opaque to the checker: the testbench compares them byte for byte
+  with the reference model. The APB wrapper test found a test deadlock: a
   KEY_EXCHANGE response starts before the signing randomness is taken,
   so the test now gives random words while it reads the response.
 - TRNG 1.0 is new: an SP 800-90B noise source with repetition count and

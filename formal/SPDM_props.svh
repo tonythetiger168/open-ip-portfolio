@@ -4,12 +4,17 @@
 // free after the first clock: request bytes and lengths, commands, clr,
 // random words, secured-message flags and back-pressure come in any order,
 // and the cut engines (SHA3 transcripts, the session sponge, the key
-// schedule, the record layer, ML-DSA and ML-KEM) answer anything at any time. Each property is a wire (fa_*)
+// schedule, the record layer, ML-DSA and ML-KEM) answer anything at any time,
+// except that the record layer drops records while there is no session (the
+// one assumption below). Each property is a wire (fa_*)
 // with its own assertion, so a counterexample shows which one failed.
   logic f_done = 1'b0;                   // past the first clock (reset)
   wire  f_init = !f_done;
   always @(posedge clk) f_done <= 1'b1;
   always @(*) if (f_init) assume (!rst_n);
+  // the record layer is cut: it keeps its contract of dropping every secured
+  // record while there is no session (checked in simulation by a_drop_*)
+  always @(*) if (st == S_SRX && rc_done && ses == 2'd0) assume (rc_res == 2'd1);
 
   wire f_chk = !f_init && rst_n;
   wire f_sign = st == S_FIN || st == S_MW || st == S_SG || st == S_SIGO || st == S_RPL;
@@ -59,8 +64,9 @@
   wire fa_flags = (!rsp_err || rsp_done) && !(rsp_done && kg_done) && !(rsp_drop && (rsp_done || rs_valid));
   // a request cut by clr is drained only while idle (or wiping again)
   wire fa_drain = !drain || st == S_IDLE || st == S_CLR;
-  // a request being decoded holds at least one byte
-  wire fa_dec   = st != S_DEC || rq_n != 8'd0;
+  // a request being decoded holds at least one byte, unless it came in a
+  // secured message (an empty or undecryptable record is decoded to an error)
+  wire fa_dec   = st != S_DEC || rq_n != 8'd0 || ins;
   always @(*) if (f_chk) assert (fa_state);
   always @(*) if (f_chk) assert (fa_rq);
   always @(*) if (f_chk) assert (fa_rs);

@@ -1,24 +1,31 @@
 // SPDX-License-Identifier: Apache-2.0
 // ============================================================================
-// CSE -- Crypto & Security Engine: real AES-128 (FIPS-197) ECB core.
-//   * Full SubBytes/ShiftRows/MixColumns/AddRoundKey + on-the-fly key
-//     expansion; iterative datapath, 1 round/clk, 10 rounds
-//   * Parallel command port: 128-bit key written as 4x32 words
-//     (key_we/key_widx/key), start/din[127:0]/enc_dec -> busy/done/dout
-//   * Command queue depth 1: a new start or key write while busy is a
-//     protocol violation -> irq pulse (command ignored)
-// IP design implementation v1.1 -- Apache-2.0
+// CSE -- Crypto & Security Engine: AES-128 / AES-192 / AES-256 (FIPS-197)
+// ECB block core.
+//   * Full SubBytes/ShiftRows/MixColumns/AddRoundKey; the key expansion runs
+//     before the rounds, four key words per clock, into a 60-word store;
+//     iterative datapath, 1 round/clk
+//   * Key: up to 256 bits written as 8 x 32-bit words (key_we/key_widx/key),
+//     MSW first; key_len selects 128 (words 0-3), 192 (words 0-5) or 256
+//     bits (words 0-7). AES-256 is the CNSA 2.0 block cipher.
+//   * Command port: start/din[127:0]/enc_dec/key_len -> busy/done/dout;
+//     latency (start to done) 21, 25 or 28 clocks for 128, 192 or 256 bits
+//   * Command queue depth 1: a new start or key write while busy, or a start
+//     with the reserved key_len 3, is a protocol violation -> irq pulse
+//     (command ignored)
+// IP design implementation v2.0 -- Apache-2.0
 // ============================================================================
 module CSE_top (
   input  logic         clk,
   input  logic         rst_n,
-  // key write port (4 x 32-bit words, MSW first)
+  // key write port (8 x 32-bit words, MSW first)
   input  logic         key_we,
-  input  logic [1:0]   key_widx,
+  input  logic [2:0]   key_widx,
   input  logic [31:0]  key,
   // command port
   input  logic         start,
   input  logic         enc_dec,        // 1 = encrypt, 0 = decrypt
+  input  logic [1:0]   key_len,        // 0 = 128, 1 = 192, 2 = 256 bits, 3 = reserved
   input  logic [127:0] din,
   output logic         busy,
   output logic         done,
@@ -247,7 +254,9 @@ module CSE_top (
   endfunction
 
   // ------------------------------------------------------------------
-  // key expansion (FIPS-197 5.2, AES-128: 11 round keys)
+  // key expansion (FIPS-197 5.2): w[i] = w[i-Nk] ^ t, where t is
+  // SubWord(RotWord(w[i-1])) ^ Rcon for i mod Nk = 0, SubWord(w[i-1]) for
+  // Nk = 8 and i mod 8 = 4, else w[i-1]
   // ------------------------------------------------------------------
   function automatic logic [7:0] rcon(input logic [3:0] r);
     case (r)
@@ -257,20 +266,8 @@ module CSE_top (
       default: rcon = 8'h36;
     endcase
   endfunction
-
-  function automatic logic [127:0] key_next(input logic [127:0] k,
-                                            input logic [3:0] r);
-    logic [31:0] w0, w1, w2, w3, t;
-    begin
-      w0 = k[127:96]; w1 = k[95:64]; w2 = k[63:32]; w3 = k[31:0];
-      t  = {sbox(w3[23:16]), sbox(w3[15:8]), sbox(w3[7:0]), sbox(w3[31:24])}
-           ^ {rcon(r), 24'h0};
-      w0 = w0 ^ t;
-      w1 = w1 ^ w0;
-      w2 = w2 ^ w1;
-      w3 = w3 ^ w2;
-      key_next = {w0, w1, w2, w3};
-    end
+  function automatic logic [31:0] sub_word(input logic [31:0] w);
+    sub_word = {sbox(w[31:24]), sbox(w[23:16]), sbox(w[15:8]), sbox(w[7:0])};
   endfunction
 
   // ------------------------------------------------------------------
@@ -278,28 +275,73 @@ module CSE_top (
   // ------------------------------------------------------------------
   typedef enum logic [1:0] {C_IDLE, C_KEY, C_RUN, C_DONE} cstate_t;
   cstate_t      cs;
-  logic [3:0]   kcnt;          // key-expansion round 1..10
-  logic [3:0]   rcnt;          // round counter (enc 1..10 / dec 9..0)
+  logic [5:0]   ki;            // index of the next key word to expand
+  logic [3:0]   rcnt;          // round counter (enc 1..Nr / dec Nr-1..0)
+  logic [3:0]   nr;            // rounds: 10, 12, 14
+  logic [3:0]   nk;            // key words: 4, 6, 8
+  logic [3:0]   rq;            // Rcon index of the next i mod Nk = 0 word
+  logic [3:0]   ph;            // ki mod Nk
   logic         mode;          // 1 = encrypt
-  logic [127:0] key_q;         // key register (4x32 writes, MSW first)
+  logic [255:0] key_q;         // key register (8x32 writes, MSW first)
   logic [127:0] din_q;
-  logic [127:0] rk [0:10];     // round keys
+  logic [31:0]  w [0:59];      // expanded key words
   logic [127:0] st;            // AES state
 
   assign busy = (cs != C_IDLE);
 
+  // the four words expanded this clock (ki .. ki+3), each from the one before
+  logic [31:0] nw [0:3];
+  logic [3:0]  nph [0:4];
+  logic [3:0]  nrq [0:4];
+  always_comb begin
+    logic [31:0] prev, t;
+    nph[0] = ph; nrq[0] = rq;
+    prev = w[ki - 6'd1];
+    for (int j = 0; j < 4; j++) begin
+      if (nph[j] == 4'd0) t = sub_word({prev[23:0], prev[31:24]}) ^ {rcon(nrq[j]), 24'h0};
+      else if (nk == 4'd8 && nph[j] == 4'd4) t = sub_word(prev);
+      else t = prev;
+      // w[i-Nk] is always in the store: j < 4 <= Nk
+      nw[j] = w[ki + 6'(j) - 6'(nk)] ^ t;
+      prev = nw[j];
+      nph[j + 1] = nph[j] == nk - 4'd1 ? 4'd0 : nph[j] + 4'd1;
+      nrq[j + 1] = nph[j] == 4'd0 ? nrq[j] + 4'd1 : nrq[j];
+    end
+  end
+  // round key r
+  function automatic logic [127:0] rk(input logic [3:0] r);
+    rk = {w[{r, 2'd0}], w[{r, 2'd1}], w[{r, 2'd2}], w[{r, 2'd3}]};
+  endfunction
+  wire [5:0]   kend = {nr, 2'd0} + 6'd4;                 // 4 (Nr + 1) words
+  wire         klast = ki + 6'd4 >= kend;
+  // round key Nr as it is after this clock's expansion (its words may come
+  // from the store and from this clock's words)
+  logic [127:0] rk_nr;
+  always_comb begin
+    logic [5:0] j;
+    for (int b = 0; b < 4; b++) begin
+      j = {nr, 2'd0} + 6'(b);
+      rk_nr[127 - 32 * b -: 32] = j >= ki && j < ki + 6'd4 ? nw[2'(j - ki)] : w[j];
+    end
+  end
+
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
       cs    <= C_IDLE;
-      kcnt  <= 4'd0;
+      ki    <= 6'd0;
       rcnt  <= 4'd0;
+      nr    <= 4'd10;
+      nk    <= 4'd4;
+      rq    <= 4'd1;
+      ph    <= 4'd0;
       mode  <= 1'b0;
-      key_q <= 128'h0;
+      key_q <= 256'h0;
       din_q <= 128'h0;
       st    <= 128'h0;
       dout  <= 128'h0;
       done  <= 1'b0;
       irq   <= 1'b0;
+      for (int i = 0; i < 60; i++) w[i] <= 32'h0;
     end else begin
       done <= 1'b0;
       irq  <= 1'b0;
@@ -307,45 +349,50 @@ module CSE_top (
       // key write port; write during busy is a violation
       if (key_we) begin
         if (cs != C_IDLE) irq <= 1'b1;
-        else key_q[127-32*key_widx -: 32] <= key;
+        else key_q[255-32*key_widx -: 32] <= key;
       end
-      // start during busy is a violation (command ignored)
-      if (start && (cs != C_IDLE)) irq <= 1'b1;
+      // start during busy, or with the reserved key length, is a violation
+      if (start && (cs != C_IDLE || key_len == 2'd3)) irq <= 1'b1;
 
       case (cs)
-        C_IDLE: if (start) begin
+        C_IDLE: if (start && key_len != 2'd3) begin
           mode  <= enc_dec;
           din_q <= din;
-          rk[0] <= key_q;
-          kcnt  <= 4'd1;
+          for (int i = 0; i < 8; i++) w[i] <= key_q[255-32*i -: 32];
+          nk    <= key_len == 2'd0 ? 4'd4 : key_len == 2'd1 ? 4'd6 : 4'd8;
+          nr    <= key_len == 2'd0 ? 4'd10 : key_len == 2'd1 ? 4'd12 : 4'd14;
+          ki    <= key_len == 2'd0 ? 6'd4 : key_len == 2'd1 ? 6'd6 : 6'd8;
+          rq    <= 4'd1;
+          ph    <= 4'd0;
           cs    <= C_KEY;
         end
         C_KEY: begin
-          rk[kcnt] <= key_next(rk[kcnt-1], kcnt);
-          if (kcnt == 4'd10) begin
-            // pre-whitening: enc starts with rk0, dec with rk10
-            st   <= mode ? (din_q ^ rk[0])
-                         : (din_q ^ key_next(rk[9], 4'd10));
-            rcnt <= mode ? 4'd1 : 4'd9;
+          for (int j = 0; j < 4; j++) if (ki + 6'(j) < kend) w[ki + 6'(j)] <= nw[j];
+          ki <= ki + 6'd4;
+          ph <= nph[4];
+          rq <= nrq[4];
+          if (klast) begin
+            // pre-whitening: enc starts with rk0, dec with rk[Nr]
+            st   <= mode ? (din_q ^ rk(4'd0)) : (din_q ^ rk_nr);
+            rcnt <= mode ? 4'd1 : nr - 4'd1;
             cs   <= C_RUN;
-          end else kcnt <= kcnt + 4'd1;
+          end
         end
         C_RUN: begin
           if (mode) begin
-            if (rcnt < 4'd10) begin
-              st   <= mix_columns(shift_rows(sub_bytes(st))) ^ rk[rcnt];
+            if (rcnt < nr) begin
+              st   <= mix_columns(shift_rows(sub_bytes(st))) ^ rk(rcnt);
               rcnt <= rcnt + 4'd1;
             end else begin
-              dout <= shift_rows(sub_bytes(st)) ^ rk[10];   // final round
+              dout <= shift_rows(sub_bytes(st)) ^ rk(nr);   // final round
               cs   <= C_DONE;
             end
           end else begin
             if (rcnt > 4'd0) begin
-              st   <= inv_mix_columns(inv_sub_bytes(inv_shift_rows(st))
-                                      ^ rk[rcnt]);
+              st   <= inv_mix_columns(inv_sub_bytes(inv_shift_rows(st)) ^ rk(rcnt));
               rcnt <= rcnt - 4'd1;
             end else begin
-              dout <= inv_sub_bytes(inv_shift_rows(st)) ^ rk[0];
+              dout <= inv_sub_bytes(inv_shift_rows(st)) ^ rk(4'd0);
               cs   <= C_DONE;
             end
           end

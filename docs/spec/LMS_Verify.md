@@ -293,9 +293,11 @@ short case and a reset in the middle.
 | "done not a pulse / busy after done" | one-clock `done`, IDLE after it | §3.2 |
 | "case %0d: took %0d of %0d words" | a valid signature takes every word | §3.1 |
 | "clr: still busy (or a result left)" | `clr` ends the run and leaves no `done` / `ok` | §3.6 |
-| "clr: state not cleared" | `clr` zeroes `tmp`, `hk`, `fb`, `S` and the Merkle parity `odd` | §3.6 |
+| "clr: state not cleared" | `clr` zeroes `tmp`, `hk`, `fb`, `S`, the Merkle parity `odd` and the chain-block flag `cw` | §3.6 |
+| "clr: compression unit not idle" | after `clr` no SHA-256 compression runs or is pending (`srnd` = 64, no `cfin` / `creq` / `cdone`) | §3.6 |
 | "reset: busy" | reset ends the run | §3.6 |
 | "reset: compression unit not idle" | after reset no SHA-256 compression runs or is pending (`srnd` = 64, no `cfin` / `creq` / `cdone`) | §3.6 |
+| "reset: node hash state not cleared" | after reset `odd`, `cw` and the node phase `ph` are 0 | §3.6 |
 | a_result | ok, err_code, err_lvl as the checker's model | §3.1, §5 |
 | a_words_taken | exactly the signature and message words needed for that result | §3.1, §3.4 |
 | a_ok_code | `ok` only with code 0 | §5 |

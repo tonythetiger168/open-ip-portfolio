@@ -436,3 +436,4 @@ HBM2 | rd_pending <= 1'b0; | 1'b0 -> 1'b1 | rd_pending is reloaded at every host
 HBM3E | bank_open[ref_bank] <= 1'b0; rp_t[ref_bank] <= 9'(TRP - 1);#1 | - 1 -> - 2 | an open entry always gets its refresh PRE, which reloads rp_t with TRP - 1 when it issues; nothing reads that entry's rp_t before
 HBM3E | bank_open[ref_bank] <= 1'b0; rp_t[ref_bank] <= 9'(TRP - 1);#2 | - 1 -> - 2 | an open entry always gets its refresh PRE, which reloads rp_t with TRP - 1 when it issues; nothing reads that entry's rp_t before
 LPDDR5X | ccd_t <= CCDW'(TBURST - 1); | - 1 -> - 2 | after a RD the engine waits CL (at least 10 clocks) before the next RD / WR, so tCCD = 8 has always run out
+LMS_Verify | s_ready = 1'b0; | 1'b0 -> 1'b1 | default before a case with a default arm: every path assigns s_ready again

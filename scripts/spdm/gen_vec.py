@@ -127,12 +127,13 @@ class Gen:
         self.m.clear()
         self.w += [0x06 << 24]
 
-    def req(self, q, clr_at=0, sec=False):
+    def req(self, q, clr_at=0, sec=False, rn_set=None):
         q = bytes(q)
         rn = []
 
         def nxt():
             v = self.r.getrandbits(32)
+            v = (rn_set or {}).get(len(rn), v)           # a chosen random word (by index)
             rn.append(v)
             return v
         before = (self.m.vca, self.m.tm, self.m.tl)
@@ -669,12 +670,22 @@ def main_apb(out, check):
     g.finish()
     g.ses()
     g.sec(vdm(bytes([0x00, 0x00, 0x00])))
-    g.sec(vdm(kprog(0xA5, 0x13, key=nonce())))
+    key = nonce()
+    g.sec(vdm(kprog(0xA5, 0x13, key=key)))
+    g.sec(vdm(kprog(0xA5, 0x13, key=bytes(b ^ 0xFF for b in key))))   # every key bit both ways
+    g.sec(vdm(kprog(0xA5, 0x13, key=bytes(32))))
     g.sec(vdm(kgo(0xA5, 0x13)))
     g.sec(vdm(kgo(0xFF, 0x00, stop=True)))
+    sid1 = g.m.ses.sid
     g.sec(bytes([0x14, 0xEC, 0, 0]))
     g.ses()
     g.sec(bytes([0x14, 0xEC, 0, 0]))                    # no session: dropped
+    # a second session whose ID has every bit the first one left clear
+    g.req(kex(ek, p1=0, req_id=~sid1 & 0xFFFF, rand=nonce()), rn_set={24: ~sid1 >> 16 & 0xFFFF})
+    assert g.m.ses.sid == ~sid1 & 0xFFFFFFFF, hex(g.m.ses.sid)
+    g.ses()
+    g.finish()
+    g.ses()
     g.clr()
     g.m.cc = b""
     g.cfg(ct_exp=0, pset=0, cc_len=0, m_en=0, m_tcb=0, m_type=[0, 0, 0, 0], asym=0, kem_en=0,
