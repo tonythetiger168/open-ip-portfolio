@@ -4,8 +4,8 @@
 
 > 可建置的 [APB 平台子系統基準](docs/design/platform_slice_baseline.md) 與 [source/config pins](integration/platform/baseline.json) 已提供；它不是產品 SoC top，完整三產品 elaboration 與六類 coverage closure 仍 BLOCKED。
 
-Open-source SystemVerilog protocol IP portfolio (Apache-2.0) — **150 IPs**
-(143 protocol IPs and 11 host-controller, DMA and AXI IPs), each with a synthesizable RTL core, an APB4 register wrapper, self-checking
+Open-source SystemVerilog protocol IP portfolio (Apache-2.0) — **151 IPs**
+(144 protocol IPs and 11 host-controller, DMA and AXI IPs), each with a synthesizable RTL core, an APB4 register wrapper, self-checking
 testbenches for both, a coverage checker (reference model, SVA and functional
 coverage), and open-toolchain build flows (Icarus Verilog simulation, Yosys
 synthesis, Verilator coverage).
@@ -225,19 +225,20 @@ setup_tools.sh           installs yosys and iverilog 13.0 if missing
 |---|---|---|
 | Bluetooth 5 | `make -f Makefile.Bluetooth5 sim` | [open_ip_Bluetooth5.zip](releases/open_ip_Bluetooth5.zip) |
 
-### Security & crypto (10)
+### Security & crypto (11)
 
 | Protocol | Build | Standalone package |
 |---|---|---|
 | AES-GCM (SP 800-38D, AES-128 / AES-256) | `make -f Makefile.AES_GCM sim` | [open_ip_AES_GCM.zip](releases/open_ip_AES_GCM.zip) |
-| CSE | `make -f Makefile.CSE sim` | [open_ip_CSE.zip](releases/open_ip_CSE.zip) |
-| Crypto (Security Engine) | `make -f Makefile.Crypto___Security_Engine sim` | [open_ip_Crypto___Security_Engine.zip](releases/open_ip_Crypto___Security_Engine.zip) |
+| CSE: AES-128 / AES-192 / AES-256 block cipher (FIPS-197; AES-256 for CNSA 2.0) | `make -f Makefile.CSE sim` | [open_ip_CSE.zip](releases/open_ip_CSE.zip) |
+| Crypto (Security Engine): SHA-256 / SHA-384 / SHA-512 and HMAC (FIPS 180-4; SHA-384 for CNSA 2.0) | `make -f Makefile.Crypto___Security_Engine sim` | [open_ip_Crypto___Security_Engine.zip](releases/open_ip_Crypto___Security_Engine.zip) |
+| LMS / HSS signature verifier (RFC 8554, SP 800-208 post-quantum firmware signing) | `make -f Makefile.LMS_Verify sim` | [open_ip_LMS_Verify.zip](releases/open_ip_LMS_Verify.zip) |
 | ML-DSA (FIPS 204 post-quantum signatures) | `make -f Makefile.ML_DSA sim` | [open_ip_ML_DSA.zip](releases/open_ip_ML_DSA.zip) |
 | ML-KEM (FIPS 203 post-quantum KEM) | `make -f Makefile.ML_KEM sim` | [open_ip_ML_KEM.zip](releases/open_ip_ML_KEM.zip) |
 | PCIe / CXL IDE (AES-256-GCM link encryption, TLPs and CXL.cachemem) | `make -f Makefile.PCIe_CXL_IDE sim` | [open_ip_PCIe_CXL_IDE.zip](releases/open_ip_PCIe_CXL_IDE.zip) |
-| Root of Trust (lifecycle, secure boot, DICE key) | `make -f Makefile.Root_of_Trust sim` | [open_ip_Root_of_Trust.zip](releases/open_ip_Root_of_Trust.zip) |
-| SHA-3 / SHAKE (FIPS 202 hash engine) | `make -f Makefile.SHA3 sim` | [open_ip_SHA3.zip](releases/open_ip_SHA3.zip) |
-| SPDM 1.2 responder (DSP0274 attestation, ML-DSA signatures) | `make -f Makefile.SPDM sim` | [open_ip_SPDM.zip](releases/open_ip_SPDM.zip) |
+| Root of Trust (lifecycle, secure boot with SHA-256 digest or LMS / HSS post-quantum signature, DICE key) | `make -f Makefile.Root_of_Trust sim` | [open_ip_Root_of_Trust.zip](releases/open_ip_Root_of_Trust.zip) |
+| SHA-3 / SHAKE / cSHAKE (FIPS 202 and SP 800-185 hash engine; KMAC with host framing) | `make -f Makefile.SHA3 sim` | [open_ip_SHA3.zip](releases/open_ip_SHA3.zip) |
+| SPDM 1.2 / 1.4 responder (DSP0274 attestation with ML-DSA signatures; 1.4 ML-KEM KEY_EXCHANGE sessions, DSP0277 secured messages, IDE_KM key programming) | `make -f Makefile.SPDM sim` | [open_ip_SPDM.zip](releases/open_ip_SPDM.zip) |
 | TRNG (SP 800-90B health tests, SHA-256 conditioner) | `make -f Makefile.TRNG sim` | [open_ip_TRNG.zip](releases/open_ip_TRNG.zip) |
 
 ### Low-speed & board-level (10)
@@ -375,12 +376,12 @@ make -f Makefile.I2C apb        # -> TEST PASSED: I2C_apb
 # pin-level functional test, where tb/func has one (the TB plays the device)
 make -f Makefile.DDR4 func      # -> TEST PASSED: DDR4_func
 
-# full regression (what CI runs): sim + syn + apb (+ func) for all 150 IPs, in parallel (~50 min on 4 cores)
+# full regression (what CI runs): sim + syn + apb (+ func) for all 151 IPs, in parallel (~50 min on 4 cores)
 bash scripts/ci_regression.sh   # logs in work/ci_*.log
 
 # strict IEEE 1800 elaboration of every IP's RTL with slang (CI gate; iverilog accepts
 # some illegal code, e.g. a net used above its declaration)
-python3 scripts/lint/strict_elab.py   # -> strict elaboration: 150/150 IPs clean
+python3 scripts/lint/strict_elab.py   # -> strict elaboration: 151/151 IPs clean
 
 # strict Yosys gate (CI): every core and APB wrapper script must synthesize to gates
 # (full synth + ABC) with no latches, no multiple / missing drivers, no comb loops
@@ -409,7 +410,7 @@ or as a terminal chat on the Claude API (`python3 agent/chat.py`).
 - **Five-metric closure (Verilator 5.052):** every IP's testbench reaches
   100% line, toggle, FSM, SVA and functional coverage, and so does every
   IP's APB4 register wrapper (`rtl/<P>_apb.sv`, register map in
-  `docs/ip/<P>.md`): 150 cores and 149 wrappers (SCM_SSD has none),
+  `docs/ip/<P>.md`): 151 cores and 150 wrappers (SCM_SSD has none),
   307/307 closed. Constant AXI fields of the AXI4 managers are excluded with
   a reason in `scripts/cov/exclude/<P>_apb.txt`. Results,
   exclusions and how to run: [docs/COVERAGE_CLOSURE.md](docs/COVERAGE_CLOSURE.md).
@@ -463,8 +464,8 @@ or as a terminal chat on the Claude API (`python3 agent/chat.py`).
   attribution-artifact region (rx_err arms now zero-attributed, lines
   159-176 waived with execution proven by shadow-verified echo frames);
   waiver-adjusted closure remains 100%
-- Highlights: real AES-128 (CSE, NIST vectors) reused by HDCP 2.3;
-  real SHA-256+HMAC (Crypto, RFC 4231 vectors); parameterized serial bit
+- Highlights: real AES (CSE: AES-128, -192 and -256 with NIST vectors; its AES-128 datapath is reused by HDCP 2.3);
+  real SHA-256 / SHA-384 / SHA-512 + HMAC (Crypto, FIPS 180-4 and RFC 4231 vectors); parameterized serial bit
   rate (`BIT_CLKS`) on SAS/SATA/SDIO/UFS/SAS-4 with functional
   coverage at BIT_CLKS=4; `ram_style="block"` attributes on large memories
 - Known limitation: verification covers the open-source flow only

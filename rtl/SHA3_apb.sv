@@ -23,7 +23,7 @@ module SHA3_apb (
   output logic        PSLVERR,
   output logic        irq
 );
-  localparam logic [31:0] ID_VALUE = 32'h53330100;
+  localparam logic [31:0] ID_VALUE = 32'h53330200;
 
   // ---------------- APB decode ----------------
   wire        acc     = PSEL & PENABLE;
@@ -40,7 +40,7 @@ module SHA3_apb (
 
   // ---------------- core ----------------
   logic          c_start;
-  logic [2:0]    c_mode;
+  logic [3:0]    c_mode;
   logic          c_in_valid;
   logic [63:0]   c_in_data;
   logic [3:0]    c_in_bytes;
@@ -75,7 +75,7 @@ module SHA3_apb (
   // ---------------- registers ----------------
   logic [4:0] irq_status, irq_enable, irq_set;
   logic [31:0] scratch;
-  logic [2:0] r_CTRL;   // 12'h014 CTRL
+  logic [3:0] r_CTRL;   // 12'h014 CTRL
   logic [0:0] p_CMD;   // 12'h018 CMD (pulses)
   logic [31:0] h_MSG0;   // 12'h01C MSG0 holding register
   logic [31:0] h_MSG1;   // 12'h020 MSG1 holding register
@@ -89,7 +89,7 @@ module SHA3_apb (
   always_ff @(posedge PCLK or negedge PRESETN) begin
     if (!PRESETN) begin
       irq_status <= '0; irq_enable <= '0; scratch <= '0;
-      r_CTRL <= 3'h1;
+      r_CTRL <= 4'h1;
       p_CMD <= '0;
       h_MSG0 <= '0;
       h_MSG1 <= '0;
@@ -103,7 +103,7 @@ module SHA3_apb (
       irq_status <= (irq_status & ~((wr && hit[1]) ? PWDATA[4:0] & wmask[4:0] : '0)) | irq_set;
       if (wr && hit[2]) irq_enable <= (irq_enable & ~wmask[4:0]) | (PWDATA[4:0] & wmask[4:0]);
       if (wr && hit[4]) scratch <= (scratch & ~wmask) | (PWDATA & wmask);
-      if (wr && hit[5]) r_CTRL <= (r_CTRL & ~wmask[2:0]) | (PWDATA[2:0] & wmask[2:0]);
+      if (wr && hit[5]) r_CTRL <= (r_CTRL & ~wmask[3:0]) | (PWDATA[3:0] & wmask[3:0]);
       p_CMD <= (wr && hit[6]) ? PWDATA[0:0] & wmask[0:0] : '0;
       if (wr && hit[7] && !full_MSG) h_MSG0 <= (h_MSG0 & ~wmask[31:0]) | (PWDATA[31:0] & wmask[31:0]);
       if (wr && hit[8] && !full_MSG) h_MSG1 <= (h_MSG1 & ~wmask[31:0]) | (PWDATA[31:0] & wmask[31:0]);
@@ -120,7 +120,7 @@ module SHA3_apb (
   end
 
   // ---------------- core inputs ----------------
-  assign c_mode = r_CTRL[2:0];
+  assign c_mode = r_CTRL[3:0];
   assign c_start = p_CMD;
   assign c_in_data[31:0] = h_MSG0[31:0];
   assign c_in_data[63:32] = h_MSG1[31:0];

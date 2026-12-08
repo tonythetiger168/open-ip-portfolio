@@ -1,2 +1,12 @@
 TOGGLE SPDM_top\.(err_code|e_code|d_err)\[(4|5|7)\]: # constant 0: the error codes sent are 0x01, 0x04, 0x07, 0x0D and 0x41, none with bits 4, 5 or 7 set
 TOGGLE SPDM_top\.hp_addr\[(0|1|2)\]: # constant 0: every ML-DSA buffer area used (pk, sk, sig, xi, rnd, M') starts at a multiple of 32 bytes
+TOGGLE SPDM_top\.d_serr\[(3|4|5|7)\]: # constant 0: the in-session decision is 0x01, 0x04, 0x07 or 0x41
+TOGGLE SPDM_top\.(e_ver|hv)\[(0|3|4|5|6|7)\]: # version bytes 0x10, 0x12, 0x14 only differ in bits 1 and 2 (bit 4 is always 1)
+TOGGLE SPDM_top\.ctn\[(0|1|2|3|4|7)\]: # ML-KEM ciphertext lengths 768, 1088, 1568: bits 0-4 are 0, bit 7 is 0 in all three
+TOGGLE SPDM_top\.ekn\[(0|1|2|3|4|5|6)\]: # ML-KEM encapsulation key lengths 800, 1184, 1568: bits 0-4 and 6 are 0, bit 5 is 1 in all three
+TOGGLE SPDM_top\.kp_addr\[(0|1|2|4)\]: # ML-KEM buffer areas used (EK 0x000, C 0x4A0, m 0x7C0, K 0x7C8): bits 0-2 and 4 are 0 in all
+TOGGLE SPDM_top\.kx_len\[2\]: # 40 + 14 + 48 + ciphertext (multiple of 32) + signature (2420 / 3309 / 4627) + 0 or 48: bit 2 is 0 for every combination
+TOGGLE SPDM_top\.mlen\[(8|9|10|11|12)\]: # 55 x the measurement blocks: at most 220 with NM = 4 (the width is for larger NM)
+TOGGLE SPDM_top\.(op_p|op_np|pa_ae|pa_p|pa_np)\[(0|1)\]: # positions of opaque data elements and algorithm structure tables: multiples of 4 by construction (both are padded to 4 bytes)
+TOGGLE SPDM_rec\.wp\[(0|3)\]: # GCM output write position 6 + 16 k: bit 0 and bit 3 are always 0
+TOGGLE SPDM_rec\.(rq_seq|rs_seq)\[([6-9]|[1-5][0-9]|6[0-3])\]: # DSP0277 64-bit sequence numbers: a session in the testbench carries fewer than 64 records; the counters are plain incrementers

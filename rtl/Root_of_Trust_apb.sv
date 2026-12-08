@@ -39,17 +39,17 @@ module Root_of_Trust_apb #(
   output logic [2:0] alert_code,
   input logic esc
 );
-  localparam logic [31:0] ID_VALUE = 32'h52540100;
+  localparam logic [31:0] ID_VALUE = 32'h52540101;
 
   // ---------------- APB decode ----------------
   wire        acc     = PSEL & PENABLE;
   wire        wr      = acc & PWRITE;
   wire        rd      = acc & ~PWRITE;
   wire [31:0] wmask   = {{8{PSTRB[3]}}, {8{PSTRB[2]}}, {8{PSTRB[1]}}, {8{PSTRB[0]}}};
-  logic [15:0] hit;
+  logic [16:0] hit;
   always_comb begin
     hit = '0;
-    if (PADDR[1:0] == 2'b00 && PADDR[11:2] < 10'd16) hit[PADDR[11:2]] = 1'b1;
+    if (PADDR[1:0] == 2'b00 && PADDR[11:2] < 10'd17) hit[PADDR[11:2]] = 1'b1;
   end
   assign PREADY  = acc;
   assign PSLVERR = acc & ~|hit;
@@ -68,10 +68,15 @@ module Root_of_Trust_apb #(
   logic [31:0]   c_img_data;
   logic          c_img_last;
   logic          c_img_ready;
+  logic          c_sig_valid;
+  logic [31:0]   c_sig_data;
+  logic          c_sig_ready;
   logic          c_init_done;
   logic [2:0]    c_lc_state;
   logic          c_boot_done;
   logic          c_boot_ok;
+  logic          c_boot_pq;
+  logic [2:0]    c_pq_err;
   logic          c_cpu_en;
   logic          c_dbg_en;
   logic          c_key_valid;
@@ -99,10 +104,15 @@ module Root_of_Trust_apb #(
     .img_data(c_img_data),
     .img_last(c_img_last),
     .img_ready(c_img_ready),
+    .sig_valid(c_sig_valid),
+    .sig_data(c_sig_data),
+    .sig_ready(c_sig_ready),
     .init_done(c_init_done),
     .lc_state(c_lc_state),
     .boot_done(c_boot_done),
     .boot_ok(c_boot_ok),
+    .boot_pq(c_boot_pq),
+    .pq_err(c_pq_err),
     .cpu_en(c_cpu_en),
     .dbg_en(c_dbg_en),
     .key_valid(c_key_valid),
@@ -119,7 +129,7 @@ module Root_of_Trust_apb #(
   assign alert_code = c_alert_code;  // also readable in the registers
 
   // ---------------- registers ----------------
-  logic [5:0] irq_status, irq_enable, irq_set;
+  logic [7:0] irq_status, irq_enable, irq_set;
   logic [31:0] scratch;
   logic [7:0] r_CTRL;   // 12'h014 CTRL
   logic [31:0] r_CMD_DATA;   // 12'h018 CMD_DATA
@@ -130,7 +140,9 @@ module Root_of_Trust_apb #(
   logic [0:0] p_CMD;   // 12'h02C CMD (pulses)
   logic [31:0] h_IMG0;   // 12'h030 IMG0 holding register
   logic [0:0] h_IMG1;   // 12'h034 IMG1 holding register
+  logic [31:0] h_SIG;   // 12'h038 SIG holding register
   logic full_IMG;
+  logic full_SIG;
 
   always_ff @(posedge PCLK or negedge PRESETN) begin
     if (!PRESETN) begin
@@ -144,10 +156,12 @@ module Root_of_Trust_apb #(
       p_CMD <= '0;
       h_IMG0 <= '0;
       h_IMG1 <= '0;
+      h_SIG <= '0;
       full_IMG <= 1'b0;
+      full_SIG <= 1'b0;
     end else begin
-      irq_status <= (irq_status & ~((wr && hit[1]) ? PWDATA[5:0] & wmask[5:0] : '0)) | irq_set;
-      if (wr && hit[2]) irq_enable <= (irq_enable & ~wmask[5:0]) | (PWDATA[5:0] & wmask[5:0]);
+      irq_status <= (irq_status & ~((wr && hit[1]) ? PWDATA[7:0] & wmask[7:0] : '0)) | irq_set;
+      if (wr && hit[2]) irq_enable <= (irq_enable & ~wmask[7:0]) | (PWDATA[7:0] & wmask[7:0]);
       if (wr && hit[4]) scratch <= (scratch & ~wmask) | (PWDATA & wmask);
       if (wr && hit[5]) r_CTRL <= (r_CTRL & ~wmask[7:0]) | (PWDATA[7:0] & wmask[7:0]);
       if (wr && hit[6]) r_CMD_DATA <= (r_CMD_DATA & ~wmask[31:0]) | (PWDATA[31:0] & wmask[31:0]);
@@ -160,6 +174,9 @@ module Root_of_Trust_apb #(
       if (wr && hit[13] && !full_IMG) h_IMG1 <= (h_IMG1 & ~wmask[0:0]) | (PWDATA[0:0] & wmask[0:0]);
       if (wr && hit[13] && !full_IMG) full_IMG <= 1'b1;
       else if (full_IMG && c_img_ready) full_IMG <= 1'b0;
+      if (wr && hit[14] && !full_SIG) h_SIG <= (h_SIG & ~wmask[31:0]) | (PWDATA[31:0] & wmask[31:0]);
+      if (wr && hit[14] && !full_SIG) full_SIG <= 1'b1;
+      else if (full_SIG && c_sig_ready) full_SIG <= 1'b0;
     end
   end
 
@@ -174,7 +191,9 @@ module Root_of_Trust_apb #(
   assign c_cmd_start = p_CMD;
   assign c_img_data[31:0] = h_IMG0[31:0];
   assign c_img_last = h_IMG1;
+  assign c_sig_data[31:0] = h_SIG[31:0];
   assign c_img_valid = full_IMG;
+  assign c_sig_valid = full_SIG;
 
   // ---------------- interrupts and flags ----------------
   always_comb begin
@@ -185,9 +204,11 @@ module Root_of_Trust_apb #(
     irq_set[3] = c_alert;
     irq_set[4] = full_IMG & c_img_ready;
     irq_set[5] = wr & (hit[12] | hit[13]) & full_IMG;
+    irq_set[6] = full_SIG & c_sig_ready;
+    irq_set[7] = wr & (hit[14]) & full_SIG;
   end
   assign irq = |(irq_status & irq_enable);
-  wire [0:0] flags = {full_IMG};
+  wire [1:0] flags = {full_SIG, full_IMG};
 
   // ---------------- read mux ----------------
   logic [31:0] apb_rdata;
@@ -207,8 +228,9 @@ module Root_of_Trust_apb #(
       10'd10: apb_rdata = 32'(r_TOKEN3);
       10'd12: apb_rdata = 32'(h_IMG0);
       10'd13: apb_rdata = 32'(h_IMG1);
-      10'd14: apb_rdata = 32'({c_cmd_rdata});
-      10'd15: apb_rdata = 32'({c_alert_code, c_key_valid, c_dbg_en, c_cpu_en, c_boot_ok, c_lc_state, c_init_done, c_cmd_busy});
+      10'd14: apb_rdata = 32'(h_SIG);
+      10'd15: apb_rdata = 32'({c_cmd_rdata});
+      10'd16: apb_rdata = 32'({c_pq_err, c_boot_pq, c_alert_code, c_key_valid, c_dbg_en, c_cpu_en, c_boot_ok, c_lc_state, c_init_done, c_cmd_busy});
       default: apb_rdata = '0;
     endcase
   end

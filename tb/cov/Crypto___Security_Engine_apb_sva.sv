@@ -15,14 +15,15 @@ module Crypto___Security_Engine_apb_sva (
   input logic PREADY, PSLVERR, irq,
   input logic [127:0] c_msg,
   input logic [127:0] c_key,
-  input logic [6:0] c_msg_len,
+  input logic [7:0] c_msg_len,
   input logic  c_mode,
-  input logic [1:0] c_msg_widx,
-  input logic [1:0] c_key_widx,
+  input logic [2:0] c_msg_widx,
+  input logic [2:0] c_key_widx,
+  input logic [1:0] c_alg,
   input logic  c_msg_we,
   input logic  c_key_we,
   input logic  c_start,
-  input logic [255:0] c_digest,
+  input logic [511:0] c_digest,
   input logic  c_busy,
   input logic  c_done,
   input logic  c_irq
@@ -30,10 +31,10 @@ module Crypto___Security_Engine_apb_sva (
   `COV_CLOCKING(PCLK, !PRESETN)
   wire        m_wr  = PSEL && PENABLE && PWRITE;
   wire        m_rd  = PSEL && PENABLE && !PWRITE;
-  wire        m_map = PADDR[1:0] == 2'b00 && (PADDR >> 2) < 24;
+  wire        m_map = PADDR[1:0] == 2'b00 && (PADDR >> 2) < 32;
   wire [9:0] m_idx = PADDR[11:2];
   wire [31:0] m_be  = {{8{PSTRB[3]}}, {8{PSTRB[2]}}, {8{PSTRB[1]}}, {8{PSTRB[0]}}};
-  logic [31:0] m_w [0:23];          // model of every stored word
+  logic [31:0] m_w [0:31];          // model of every stored word
   logic [1:0] m_set;                // interrupt bits set this clock
   logic [31:0] m_pulse_CMD;
 
@@ -69,6 +70,14 @@ module Crypto___Security_Engine_apb_sva (
       m_w[21] <= 32'h0;
       m_w[22] <= 32'h0;
       m_w[23] <= 32'h0;
+      m_w[24] <= 32'h0;
+      m_w[25] <= 32'h0;
+      m_w[26] <= 32'h0;
+      m_w[27] <= 32'h0;
+      m_w[28] <= 32'h0;
+      m_w[29] <= 32'h0;
+      m_w[30] <= 32'h0;
+      m_w[31] <= 32'h0;
       m_pulse_CMD <= 0;
     end else begin
       m_w[1] <= (m_w[1] & ~((m_wr && m_map && m_idx == 1) ? PWDATA & m_be : 0)) | 32'(m_set);
@@ -82,14 +91,14 @@ module Crypto___Security_Engine_apb_sva (
       if (m_wr && m_map && m_idx == 10) m_w[10] <= ((m_w[10] & ~m_be) | (PWDATA & m_be)) & 32'hFFFFFFFF;
       if (m_wr && m_map && m_idx == 11) m_w[11] <= ((m_w[11] & ~m_be) | (PWDATA & m_be)) & 32'hFFFFFFFF;
       if (m_wr && m_map && m_idx == 12) m_w[12] <= ((m_w[12] & ~m_be) | (PWDATA & m_be)) & 32'hFFFFFFFF;
-      if (m_wr && m_map && m_idx == 13) m_w[13] <= ((m_w[13] & ~m_be) | (PWDATA & m_be)) & 32'hFFF;
+      if (m_wr && m_map && m_idx == 13) m_w[13] <= ((m_w[13] & ~m_be) | (PWDATA & m_be)) & 32'h1FFFF;
       m_pulse_CMD <= (m_wr && m_map && m_idx == 14) ? PWDATA & m_be & 32'h7 : 0;
     end
   end
 
   function automatic logic [31:0] m_read(input logic [9:0] i);
     case (i)
-      0: return 32'h53480200;
+      0: return 32'h53480300;
       1: return m_w[1];
       2: return m_w[2];
       3: return 0;
@@ -112,7 +121,15 @@ module Crypto___Security_Engine_apb_sva (
       20: return (32'(c_digest[191:160]) << 0);
       21: return (32'(c_digest[223:192]) << 0);
       22: return (32'(c_digest[255:224]) << 0);
-      23: return (32'(c_busy) << 0);
+      23: return (32'(c_digest[287:256]) << 0);
+      24: return (32'(c_digest[319:288]) << 0);
+      25: return (32'(c_digest[351:320]) << 0);
+      26: return (32'(c_digest[383:352]) << 0);
+      27: return (32'(c_digest[415:384]) << 0);
+      28: return (32'(c_digest[447:416]) << 0);
+      29: return (32'(c_digest[479:448]) << 0);
+      30: return (32'(c_digest[511:480]) << 0);
+      31: return (32'(c_busy) << 0);
       default: return 0;
     endcase
   endfunction
@@ -132,14 +149,15 @@ module Crypto___Security_Engine_apb_sva (
   `SVA_INV(a_core_key_63_32, c_key[63:32] == m_w[10][31:0])
   `SVA_INV(a_core_key_95_64, c_key[95:64] == m_w[11][31:0])
   `SVA_INV(a_core_key_127_96, c_key[127:96] == m_w[12][31:0])
-  `SVA_INV(a_core_msg_len, c_msg_len == m_w[13][6:0])
-  `SVA_INV(a_core_mode, c_mode == m_w[13][7:7])
-  `SVA_INV(a_core_msg_widx, c_msg_widx == m_w[13][9:8])
-  `SVA_INV(a_core_key_widx, c_key_widx == m_w[13][11:10])
+  `SVA_INV(a_core_msg_len, c_msg_len == m_w[13][7:0])
+  `SVA_INV(a_core_mode, c_mode == m_w[13][8:8])
+  `SVA_INV(a_core_msg_widx, c_msg_widx == m_w[13][11:9])
+  `SVA_INV(a_core_key_widx, c_key_widx == m_w[13][14:12])
+  `SVA_INV(a_core_alg, c_alg == m_w[13][16:15])
   `SVA_INV(a_core_msg_we, c_msg_we == m_pulse_CMD[0])
   `SVA_INV(a_core_key_we, c_key_we == m_pulse_CMD[1])
   `SVA_INV(a_core_start, c_start == m_pulse_CMD[2])
-  `SVA_RST(a_reset_values, !PRESETN, PRDATA == 0 && !irq && c_msg[31:0] == 32'h0 && c_msg[63:32] == 32'h0 && c_msg[95:64] == 32'h0 && c_msg[127:96] == 32'h0 && c_key[31:0] == 32'h0 && c_key[63:32] == 32'h0 && c_key[95:64] == 32'h0 && c_key[127:96] == 32'h0 && c_msg_len == 7'h0 && c_mode == 1'h0 && c_msg_widx == 2'h0 && c_key_widx == 2'h0 && c_msg_we == 1'h0 && c_key_we == 1'h0 && c_start == 1'h0)
+  `SVA_RST(a_reset_values, !PRESETN, PRDATA == 0 && !irq && c_msg[31:0] == 32'h0 && c_msg[63:32] == 32'h0 && c_msg[95:64] == 32'h0 && c_msg[127:96] == 32'h0 && c_key[31:0] == 32'h0 && c_key[63:32] == 32'h0 && c_key[95:64] == 32'h0 && c_key[127:96] == 32'h0 && c_msg_len == 8'h0 && c_mode == 1'h0 && c_msg_widx == 3'h0 && c_key_widx == 3'h0 && c_alg == 2'h0 && c_msg_we == 1'h0 && c_key_we == 1'h0 && c_start == 1'h0)
 
   // ---------------- functional coverage ----------------
   `FC(rd_ID, m_rd && m_map && m_idx == 0)
@@ -188,8 +206,24 @@ module Crypto___Security_Engine_apb_sva (
   `FC(wr_DIGEST6, m_wr && m_map && m_idx == 21)
   `FC(rd_DIGEST7, m_rd && m_map && m_idx == 22)
   `FC(wr_DIGEST7, m_wr && m_map && m_idx == 22)
-  `FC(rd_STATUS, m_rd && m_map && m_idx == 23)
-  `FC(wr_STATUS, m_wr && m_map && m_idx == 23)
+  `FC(rd_DIGEST8, m_rd && m_map && m_idx == 23)
+  `FC(wr_DIGEST8, m_wr && m_map && m_idx == 23)
+  `FC(rd_DIGEST9, m_rd && m_map && m_idx == 24)
+  `FC(wr_DIGEST9, m_wr && m_map && m_idx == 24)
+  `FC(rd_DIGEST10, m_rd && m_map && m_idx == 25)
+  `FC(wr_DIGEST10, m_wr && m_map && m_idx == 25)
+  `FC(rd_DIGEST11, m_rd && m_map && m_idx == 26)
+  `FC(wr_DIGEST11, m_wr && m_map && m_idx == 26)
+  `FC(rd_DIGEST12, m_rd && m_map && m_idx == 27)
+  `FC(wr_DIGEST12, m_wr && m_map && m_idx == 27)
+  `FC(rd_DIGEST13, m_rd && m_map && m_idx == 28)
+  `FC(wr_DIGEST13, m_wr && m_map && m_idx == 28)
+  `FC(rd_DIGEST14, m_rd && m_map && m_idx == 29)
+  `FC(wr_DIGEST14, m_wr && m_map && m_idx == 29)
+  `FC(rd_DIGEST15, m_rd && m_map && m_idx == 30)
+  `FC(wr_DIGEST15, m_wr && m_map && m_idx == 30)
+  `FC(rd_STATUS, m_rd && m_map && m_idx == 31)
+  `FC(wr_STATUS, m_wr && m_map && m_idx == 31)
   `FC(unmapped_read, m_rd && !m_map && PADDR[1:0] == 0)
   `FC(unmapped_write, m_wr && !m_map && PADDR[1:0] == 0)
   `FC(misaligned_read, m_rd && PADDR[1:0] != 0)
