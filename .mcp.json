@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "open-ip": {
+      "type": "stdio",
+      "command": "python3",
+      "args": ["agent/mcp_server.py"]
+    }
+  }
+}
