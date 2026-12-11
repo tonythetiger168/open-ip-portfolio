@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# vvp stand-in for scripts/msim/run_msim.sh: the "compiled" file is a script.
+[ "$1" = -n ] && shift
+f=$1; shift; case $f in /*) ;; *) f=./$f;; esac
+exec "$f" "$@"

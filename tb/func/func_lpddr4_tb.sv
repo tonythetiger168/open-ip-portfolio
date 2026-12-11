@@ -150,9 +150,12 @@ module func_lpddr4_tb;
 
     // the array survives a controller reset; the frequency set returns to A
     drain();
-    @(negedge clk) rst_n = 0;
+    // reset changes 2 ns after a falling edge: the pin decoder samples on the
+    // falling edge and the clock-pin check 1 ns after each edge, so neither
+    // races the reset change
+    @(negedge clk) #2 rst_n = 0;
     repeat (3) @(negedge clk);
-    rst_n = 1; fset = 0;
+    #2 rst_n = 1; fset = 0;
     for (int c = 0; c < 512; c += 17) host(3'd2, {14'h0003, 9'h0, 9'(c)}, 0);
     traffic(500);
     report("LPDDR4_func");

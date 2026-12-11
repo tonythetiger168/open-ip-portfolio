@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# iverilog-compatible front for msim (scripts/msim/run_msim.sh): takes an
+# iverilog command line and writes an executable script at -o that runs msim
+# on the same files, include directories and defines.
+out=a.out; args=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -g2012|-g2005-sv|-Wall|-g2009) ;;
+    -o) out=$2; shift;;
+    -I) args+=("+incdir+$2"); shift;;
+    -I*) args+=("+incdir+${1#-I}");;
+    -D) args+=("+define+$2"); shift;;
+    -D*) args+=("+define+${1#-D}");;
+    -s) args+=(-top "$2"); shift;;
+    *) args+=("$(realpath -m "$1")");;
+  esac; shift
+done
+inc=(); for a in "${args[@]}"; do case $a in +incdir+*) d=${a#+incdir+}; inc+=("+incdir+$(realpath -m "$d")");; *) inc+=("$a");; esac; done
+mkdir -p "$(dirname "$out")"
+{ echo '#!/usr/bin/env bash'; printf 'cd %q\n' "$PWD"; printf 'exec timeout ${MSIM_TIMEOUT:-1200} %q' "$MSIM"; printf ' %q' $MSIM_FLAGS "${inc[@]}"; echo ' "$@"'; } > "$out"
+chmod +x "$out"

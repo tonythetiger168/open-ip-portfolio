@@ -117,9 +117,12 @@ module func_ddr4_tb;
 
     // the array survives a controller reset (a DRAM keeps its data)
     drain();
-    @(negedge clk) rst_n = 0;
+    // reset changes 2 ns after a falling edge: the pin decoder samples on the
+    // falling edge and the clock-pin check 1 ns after each edge, so neither
+    // races the reset change
+    @(negedge clk) #2 rst_n = 0;
     repeat (3) @(negedge clk);
-    rst_n = 1;
+    #2 rst_n = 1;
     for (int c = 0; c < 256; c += 17) host(3'd2, {14'h0003, 10'h000, 8'(c)}, 0);
     traffic(500);
     report("DDR4_func");
