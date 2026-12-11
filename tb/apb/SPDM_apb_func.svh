@@ -136,6 +136,7 @@ task automatic ip_func;
   // the PK readout without a key is refused, and so is a command while busy
   wr(A_IRQ_STATUS, IRQ_ALL);
   wr(A_CMD, 32'h2);
+  cycles(2);   // cmd_err, then IRQ_STATUS: not there yet when rd has no idle clock
   rd(A_IRQ_STATUS);
   if (!rdv[IRQ_CMD_ERR]) fail("pk_open without a key not refused");
   wr(A_IRQ_ENABLE, 32'h1 << IRQ_CMD_ERR);

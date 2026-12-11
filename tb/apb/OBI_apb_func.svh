@@ -9,6 +9,9 @@
 logic par_inj = 0;
 initial begin
   req = 0; addr = 0; we = 0; be = 0; wdata = 0; aid = 0; prot = 3'b111; atop = 0; rready = 1;
+  // the parities too: the always below may start after these time-0 writes
+  // (process order at time 0 is not defined) and then never sees them
+  reqpar = ~req; rreadypar = ~rready;
 end
 always @(req or rready or par_inj) if (!par_inj) begin reqpar = ~req; rreadypar = ~rready; end
 logic [31:0] mdl [0:255];

@@ -38,12 +38,15 @@
       evs  = (sy >= VFP) && (sy < VFP + VSW);
       eact = (sx >= HFP + HSW + HBP) && (sy >= VFP + VSW + VBP);
       ergb = eact ? (pattern(sx, sy) & (cm ? 24'hFCFCFC : 24'hFFFFFF)) : 24'h0;
-      if (hsync !== ehs || vsync !== evs || de !== eact || rgb !== ergb || pclk !== 1'b0)
+      if (hsync !== ehs || vsync !== evs || de !== eact || rgb !== ergb)
         fail($sformatf("(%0d,%0d) hs %b/%b vs %b/%b de %b/%b rgb %h/%h", sx, sy,
                        hsync, ehs, vsync, evs, de, eact, rgb, ergb));
       if (sx == HTOT - 1) begin sx = 0; sy = (sy == VTOT - 1) ? 0 : sy + 1; end
       else sx++;
-      #1 pixel = pattern(sx, sy);
+      // pclk is clk through a continuous assign: at the falling edge itself
+      // it may not have followed yet, so check it 1 ns later
+      #1 if (pclk !== 1'b0) fail($sformatf("pclk %b in the low half of the clock", pclk));
+      pixel = pattern(sx, sy);
     end
   endtask
 

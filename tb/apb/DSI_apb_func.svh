@@ -62,6 +62,13 @@ task automatic recv_packet(input bit is_long);
   pcnt++;
 endtask
 
+// a second GO, written once the packet has started (GO while busy)
+bit go_again = 0;
+initial forever begin
+  @(negedge PCLK);
+  if (go_again && tx_valid === 1) begin wr(A_GO, 1); go_again = 0; end
+end
+
 task automatic irq_expect(input int b);
   cycles(2);
   rd(A_IRQ_STATUS);
@@ -172,10 +179,12 @@ task automatic ip_func;
   dcs_long(8'h00, 0);
   vline(30, 12);
   vline(3, 0);
-  // GO while busy: ignored
+  // GO while busy: ignored (the second GO is written by go_again while the
+  // packet goes out, so recv_packet is waiting before the packet's SoT)
   go(OP_SPKT, 6'h01, 0, 16'h1234, 0);
-  wr(A_GO, 1);
+  go_again = 1;
   recv_packet(0);
+  if (go_again) fail("second GO not written while busy");
   idle_check();
   if (tx_valid) fail("a second packet after GO while busy");
   // a partial-strobe payload write
