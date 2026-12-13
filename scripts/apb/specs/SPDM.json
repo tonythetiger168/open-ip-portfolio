@@ -1,9 +1,9 @@
 {
-  "title": "SPDM 1.2 responder (DMTF DSP0274): device attestation in hardware with VERSION / CAPABILITIES / ALGORITHMS, DIGESTS, CERTIFICATE, CHALLENGE_AUTH and MEASUREMENTS, SHA3-384 transcripts on three SHA-3 engines and ML-DSA-44 / 65 / 87 signatures on an ML-DSA engine",
+  "title": "SPDM 1.2 / 1.4 responder (DMTF DSP0274, DSP0277): device attestation and ML-KEM key exchange in hardware, with VERSION / CAPABILITIES / ALGORITHMS, DIGESTS, CERTIFICATE, CHALLENGE_AUTH and MEASUREMENTS, KEY_EXCHANGE / FINISH / END_SESSION, AES-256-GCM secured messages and IDE_KM key programming, SHA3-384 transcripts and key schedule, ML-DSA-44 / 65 / 87 signatures and ML-KEM-512 / 768 / 1024",
   "code": "0x5364",
-  "version": "1.0",
+  "version": "2.0",
   "tb_clk_ns": 10,
-  "tb_timeout": "800ms",
+  "tb_timeout": "2000ms",
   "regs": [
     {
       "name": "CFG",
@@ -12,7 +12,8 @@
       "fields": [
         {"port": "ct_exp", "reset": "0", "desc": "CAPABILITIES CTExponent: the requester's timeout is 2^ct_exp microseconds (cover the ML-DSA signing time)"},
         {"port": "pset", "reset": "0", "desc": "CMD.kg_start parameter set: 0 ML-DSA-44, 1 ML-DSA-65, 2 ML-DSA-87 (3 is refused with CMD_ERR)"},
-        {"port": "kg_sel", "reset": "0", "desc": "CMD.kg_start seed: 0 the SEED registers, 1 the sideload port sl_seed (refused with CMD_ERR unless sl_valid)"}
+        {"port": "kg_sel", "reset": "0", "desc": "CMD.kg_start seed: 0 the SEED registers, 1 the sideload port sl_seed (refused with CMD_ERR unless sl_valid)"},
+        {"port": "kem_en", "reset": "0", "desc": "ML-KEM parameter sets offered in a 1.4 ALGORITHMS (bit 0 ML-KEM-512, 1 -768, 2 -1024; the largest one the requester also lists is chosen; 0: no KEM, no sessions)"}
       ]
     },
     {
@@ -46,6 +47,22 @@
       "desc": "DMTF measurement value types",
       "fields": [
         {"port": "m_type", "reset": "0", "desc": "bits 8i+7:8i: DMTFSpecMeasurementValueType of index i + 1 (the value is a 48-byte SHA3-384 digest)"}
+      ]
+    },
+    {
+      "name": "IDE",
+      "kind": "rw",
+      "desc": "IDE_KM stream IDs",
+      "fields": [
+        {"port": "ide_sid", "reset": "0", "desc": "bits 8i+7:8i: the IDE Stream ID of key port stream index i (km_sid = i); KEY_PROG / K_SET_GO / K_SET_STOP for another Stream ID are refused (KP_ACK status 3)"}
+      ]
+    },
+    {
+      "name": "IDEQ",
+      "kind": "rw",
+      "desc": "IDE_KM QUERY_RESP register block, four words (IDEQ0 = the first)",
+      "fields": [
+        {"port": "ide_q", "reset": "0", "desc": "the IDE capability and control register words returned in QUERY_RESP (word i in bits 32i+31:32i), e.g. from the PCIe IDE extended capability"}
       ]
     },
     {
@@ -102,7 +119,17 @@
         {"port": "conn", "desc": "connection: 0 none, 1 after VERSION, 2 after CAPABILITIES, 3 after ALGORITHMS"},
         {"port": "key_ok", "desc": "an identity key is present"},
         {"port": "key_pset", "desc": "its parameter set"},
-        {"port": "err_code", "desc": "ErrorCode of the last ERROR response"}
+        {"port": "err_code", "desc": "ErrorCode of the last ERROR response"},
+        {"port": "v14", "desc": "the connection is SPDM 1.4"},
+        {"port": "ses", "desc": "session: 0 none, 1 handshake (after KEY_EXCHANGE_RSP), 2 established (after FINISH_RSP)"}
+      ]
+    },
+    {
+      "name": "SESID",
+      "kind": "ro",
+      "desc": "Session",
+      "fields": [
+        {"port": "ses_id", "desc": "SessionID of the open session (RspSessionID << 16 | ReqSessionID); 0 without a session"}
       ]
     }
   ],
@@ -110,30 +137,35 @@
     {"name": "RSP_DONE", "port": "rsp_done", "desc": "a response was sent"},
     {"name": "RSP_ERR", "port": "rsp_err", "desc": "... and it was an ERROR (STATUS.err_code)"},
     {"name": "KG_DONE", "port": "kg_done", "desc": "the identity key was generated"},
-    {"name": "CMD_ERR", "port": "cmd_err", "desc": "CMD.kg_start or CMD.pk_open was refused"}
+    {"name": "CMD_ERR", "port": "cmd_err", "desc": "CMD.kg_start or CMD.pk_open was refused"},
+    {"name": "RSP_DROP", "port": "rsp_drop", "desc": "a secured message for no open session (or another session) was dropped without a response"}
   ],
   "features": [
-    "SPDM 1.2 responder in hardware: GET_VERSION, GET_CAPABILITIES, NEGOTIATE_ALGORITHMS, GET_DIGESTS, GET_CERTIFICATE, CHALLENGE and GET_MEASUREMENTS are parsed, checked and answered without firmware; every other request code gets ERROR UnsupportedRequest. Error responses: InvalidRequest, UnexpectedRequest, UnsupportedRequest, ResponseTooLarge, VersionMismatch.",
-    "Post-quantum identity: ML-DSA-44, -65 or -87 (FIPS 204) signs CHALLENGE_AUTH and MEASUREMENTS; the key pair is generated inside from a 32-byte seed (a register or a sideload port, e.g. a DICE CDI from Root_of_Trust) and the private key never leaves the ML-DSA engine. The public key can be read for a certificate request.",
-    "Transcripts M1 and L1 hashed on the fly with SHA3-384 by two SHA3 engines; a third hashes the certificate chain for DIGESTS / CHALLENGE_AUTH and the measurement summary (TCB or all). The signed message is the DSP0274 1.2 combined SPDM prefix and context string followed by the transcript hash.",
-    "Byte-stream request / response port for a DOE mailbox or an MCTP binding; responses up to 4889 bytes are streamed as they are formed (the signature last), the requester's DataTransferSize is honoured (CERTIFICATE portions are clipped to it, larger responses get ResponseTooLarge).",
+    "SPDM 1.2 and 1.4 responder in hardware: GET_VERSION (offers 1.2 and 1.4), GET_CAPABILITIES, NEGOTIATE_ALGORITHMS, GET_DIGESTS, GET_CERTIFICATE, CHALLENGE and GET_MEASUREMENTS are parsed, checked and answered without firmware; every other request code gets ERROR UnsupportedRequest. Error responses: InvalidRequest, UnexpectedRequest, Unspecified, DecryptError, UnsupportedRequest, SessionLimitExceeded, SessionRequired, ResponseTooLarge, VersionMismatch.",
+    "Post-quantum identity: ML-DSA-44, -65 or -87 (FIPS 204) signs CHALLENGE_AUTH, MEASUREMENTS and KEY_EXCHANGE_RSP; at 1.4 it is negotiated through PQCAsymAlgo, at 1.2 through one ExtAsym entry (ASYM). The key pair is generated inside from a 32-byte seed (a register or a sideload port, e.g. a DICE CDI from Root_of_Trust) and the private key never leaves the ML-DSA engine.",
+    "Post-quantum sessions (1.4): KEY_EXCHANGE with ML-KEM-512 / 768 / 1024 (FIPS 203) Encaps on an ML-KEM engine (the requester's encapsulation key is checked and streamed into it, past the 128-byte request buffer), the SPDM key schedule as HKDF over HMAC-SHA3-384, ResponderVerifyData, an encrypted handshake (FINISH / FINISH_RSP in secured messages) and END_SESSION. Opaque data format 1 selects the secured message version (DSP0277 1.0 / 1.1 / 1.2).",
+    "Secured messages (DSP0277, PCI DOE binding) with AES-256-GCM on an AES-GCM engine: a record for no open session is dropped (RSP_DROP), a record that does not authenticate ends the session with ERROR DecryptError. rq_sec / rs_sec mark the secured DOE objects.",
+    "IDE key programming (PCI-SIG IDE_KM over VENDOR_DEFINED in the session): QUERY, KEY_PROG, K_SET_GO and K_SET_STOP drive the km_* key port of a PCIe_CXL_IDE controller directly, so link keys never pass through firmware.",
+    "Transcripts M1 and L1 hashed on the fly with SHA3-384 by two SHA3 engines, a third for the certificate chain and measurement summary, and a session sponge with a saved state for the forks of the session transcript (signature hash, TH1, the FINISH check, TH2).",
+    "Byte-stream request / response port for a DOE mailbox; responses up to 6345 bytes are streamed as they are formed, the requester's DataTransferSize is honoured (CERTIFICATE portions are clipped to it, larger responses get ResponseTooLarge).",
     "Slot 0 certificate chain store of 16 KiB and four measurement indices (48-byte digests with DMTF value types) written through STORE."
   ],
   "notes": [
-    "Message layouts follow the public DSP0274 1.2 text. SPDM 1.2 has no ML-DSA code point, so the key is negotiated through one ExtAsym entry (ASYM); the core is not claimed to be interoperable with a given requester stack.",
-    "The core needs no response buffer: header fields are formed from the request, digests come from the SHA3 engines, certificate and measurement bytes from the stores, the signature from the ML-DSA buffer.",
+    "Message layouts follow the public DSP0274 1.2 / 1.4 and DSP0277 texts, read through the DMTF libspdm sources; the core is not claimed to be interoperable with a given requester stack. At 1.2 the ML-DSA key is negotiated through one ExtAsym entry (ASYM), as 1.2 has no ML-DSA code point.",
+    "The core needs no response buffer: header fields are formed from the request, digests come from the SHA3 engines, certificate and measurement bytes from the stores, the ciphertext from the ML-KEM buffer, the signature from the ML-DSA buffer.",
     "Signing time: about 63k / 91k / 128k clocks per attempt of the ML-DSA rejection loop (4.25 / 5.1 / 3.85 attempts on average) for ML-DSA-44 / 65 / 87; set CFG.ct_exp so that the requester waits long enough (RESPOND_IF_READY is not implemented).",
-    "The stores and the CFG / MEAS registers are read while a request is answered: change them only while STATUS.busy = 0 and no request is in flight.",
-    "Not implemented: secured sessions (KEY_EXCHANGE, PSK_EXCHANGE, FINISH, secured messages; so IDE key programming by IDE_KM still needs a session from firmware), mutual authentication, slots 1-7, CHUNK_SEND / CHUNK_GET, SPDM 1.0 / 1.1 / 1.3, opaque data, raw bit-stream measurements, masking against power analysis."
+    "The stores and the CFG / MEAS / IDE / IDEQ registers are read while a request is answered: change them only while STATUS.busy = 0 and no request is in flight.",
+    "One session at a time; secured messages carry at most 128-byte SPDM messages (152-byte records). GET_VERSION and clr end the session and wipe its keys.",
+    "Not implemented: PSK_EXCHANGE, KEY_UPDATE, HEARTBEAT, mutual authentication, HANDSHAKE_IN_THE_CLEAR, DHE groups (ML-KEM only), slots 1-7, CHUNK_SEND / CHUNK_GET, SPDM 1.0 / 1.1 / 1.3, raw bit-stream measurements, masking against power analysis (the hardened version is a commercial IP)."
   ],
   "sequence": [
-    "Write the certificate chain (DSP0274 format: length, reserved, root hash, DER certificates) with STORE (sel 0) and CCLEN; write the measurement digests with STORE (sel 1), MTYPE and MEAS. Write ASYM with the ExtAsym value the requesters use.",
+    "Write the certificate chain (DSP0274 format: length, reserved, root hash, DER certificates) with STORE (sel 0) and CCLEN; write the measurement digests with STORE (sel 1), MTYPE and MEAS. Write ASYM with the ExtAsym value 1.2 requesters use, CFG.kem_en, IDE (the Stream IDs of the IDE controller's streams) and IDEQ.",
     "Generate the key: CFG.pset (and kg_sel), SEED (or the sideload port), CMD.kg_start = 1; wait for IRQ_STATUS.KG_DONE, write zeros to SEED. For a certificate request, CMD.pk_open = 1 and read PK0 / PK1 until the last flag.",
-    "Keep RN supplied with random words (FLAGS.RN_FULL = 0: write the next word) while requests are answered; requests and responses use the rq_* / rs_* byte pins. IRQ_STATUS.RSP_DONE / RSP_ERR report each response.",
-    "CMD.clr = 1 ends the connection and wipes the key (generate a new one before the next CHALLENGE)."
+    "Keep RN supplied with random words (FLAGS.RN_FULL = 0: write the next word) while requests are answered; requests and responses use the rq_* / rs_* byte pins (rq_sec / rs_sec for secured messages). IRQ_STATUS.RSP_DONE / RSP_ERR / RSP_DROP report each response; STATUS.ses and SESID show the session; IDE keys come out on the km_* pins.",
+    "CMD.clr = 1 ends the connection and the session and wipes the keys (generate a new identity key before the next CHALLENGE)."
   ],
   "verification": [
-    "Core: tb/SPDM_tb.sv runs 122 requests from scripts/spdm/gen_vec.py, an SPDM 1.2 responder model (scripts/spdm/spdm_ref.py) with the FIPS 204 model scripts/mldsa/mldsa_ref.py; every response is compared byte for byte, signatures of all three parameter sets included (and the generator checks each signature with ML-DSA Verify against the transcript). The requests cover every request code with every error it can get, both DataTransferSize limits, the measurement summary types, interleaved M1 / L1 transcripts, VCA restarts, the key commands and clr while a request is received, signed, sent and while KeyGen runs.",
-    "The core checker has its own SHA3-384 and keeps the transcripts as byte queues: it decides each request, forms every response byte but the signature (digests included), and checks the seed, M' and rnd in the ML-DSA buffer when KeyGen / Sign start, the wipes, the handshakes and the status outputs."
+    "Core: tb/SPDM_tb.sv runs 430 requests from scripts/spdm/gen_vec.py, an SPDM 1.2 / 1.4 responder model (scripts/spdm/spdm14_ref.py over spdm_ref.py) with the FIPS 204 and FIPS 203 models; every response is compared byte for byte, signatures, ciphertexts and sealed records included, and every IDE key port command. The requests cover every request code with every error it can get, at both versions, the 1.4 algorithm tables and opaque data, KEY_EXCHANGE with all three ML-KEM sets and all three ML-DSA sets, FINISH, END_SESSION, IDE_KM, records that are dropped or fail, and clr while a request is received, a key streams in, Encaps runs, a signature is computed and a response is sent.",
+    "The core checker has its own SHA3-384 and HMAC / HKDF and keeps the transcripts as byte queues: it decides each plain request (DSP0274 1.2 / 1.4 error order included), forms every response byte but the signature and the ciphertext (digests and ResponderVerifyData included), and checks the seed, M', rnd, the encapsulation key and m in the ML-DSA / ML-KEM buffers when the engines start, the wipes, the session moves, the IDE key port, the handshakes and the status outputs."
   ]
 }

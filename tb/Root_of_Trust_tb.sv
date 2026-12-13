@@ -20,7 +20,11 @@ module Root_of_Trust_tb;
   logic [127:0] token;
   logic         img_valid, img_last, img_ready;
   logic [31:0]  img_data;
+  logic         sig_valid = 1'b0, sig_ready;
+  logic [31:0]  sig_data = '0;
   logic         init_done, boot_done, boot_ok, cpu_en, dbg_en, key_valid, alert, esc;
+  logic         boot_pq;
+  logic [2:0]   pq_err;
   logic [2:0]   lc_state, alert_code;
   logic [255:0] key_out;
 
@@ -164,6 +168,68 @@ module Root_of_Trust_tb;
     ncase++;
   endtask
 
+  // post-quantum boot cases (tb/Root_of_Trust_pq.hex, scripts/rot/gen_pq.py): the image,
+  // then its LMS / HSS signature on sig_*, with random gaps
+  localparam int PQMAX = 20000;
+  logic [31:0] pqv [0:PQMAX-1];
+  int pq_at = 0;                        // the first record: also used by the escalation / reset tests
+  task automatic send_sig(input int at, input int ns, input int gaps);
+    int i;
+    i = 0;
+    while (i < ns && !boot_done) begin
+      @(negedge clk);
+      sig_valid = $urandom_range(0, 99) >= gaps; sig_data = pqv[at + i];
+      @(posedge clk);
+      if (sig_valid && sig_ready) i++;
+    end
+    @(negedge clk);
+    sig_valid = 1'b0;
+  endtask
+  task automatic pq_load(input int at);
+    otp_clear(); otp_tokens();
+    otp[32] = pqv[at]; otp[34] = pqv[at + 1]; otp[35] = pqv[at + 2];
+    for (int i = 0; i < 8; i++) otp[i] = pqv[at + 3 + i];
+    for (int i = 0; i < 15; i++) otp[36 + i] = pqv[at + 11 + i];
+  endtask
+  task automatic pq_case(input int at);
+    int n, ns;
+    logic [31:0] ver, seed, ex;
+    logic [255:0] key;
+    ver = pqv[at + 26]; n = pqv[at + 27]; seed = pqv[at + 28]; ns = pqv[at + 29]; ex = pqv[at + 30];
+    for (int i = 0; i < 8; i++) key[32 * (7 - i) +: 32] = pqv[at + 31 + i];
+    pq_load(at);
+    do_reset();
+    if (!boot_pq) fail("policy word: no post-quantum boot");
+    if (sig_ready) fail("signature taken before the image");
+    send_image(ver, n, seed, ncase % 2 == 0 ? 0 : 30);
+    send_sig(at + 39, ns, ncase % 3 == 0 ? 0 : 40);
+    wait_boot();
+    if (boot_ok != ex[8] || cpu_en != ex[8] || key_valid != ex[8])
+      fail($sformatf("pq case %0d: boot_ok %0d", ncase, boot_ok));
+    if (pq_err != ex[2:0]) fail($sformatf("pq case %0d: pq_err %0d, expected %0d", ncase, pq_err, ex[2:0]));
+    if (ex[8] && key_out != key) fail($sformatf("pq case %0d: key %h", ncase, key_out));
+    if (!ex[8] && (nalert != 1 || last_alert != 3'd2)) fail($sformatf("pq case %0d: alert", ncase));
+    if (ex[8] && nalert != 0) fail($sformatf("pq case %0d: unexpected alert", ncase));
+    if (u_dut.blk != '0) fail("block register not cleared");
+    @(negedge clk); sig_valid = 1'b1;
+    repeat (3) @(posedge clk);
+    #1 if (sig_ready) fail("signature words after the boot");
+    sig_valid = 1'b0;
+    ncase++;
+  endtask
+  task automatic pq_cases();
+    int p;
+    if ($fopen("tb/Root_of_Trust_pq.hex", "r") != 0) $readmemh("tb/Root_of_Trust_pq.hex", pqv);
+    else if ($fopen("../tb/Root_of_Trust_pq.hex", "r") != 0) $readmemh("../tb/Root_of_Trust_pq.hex", pqv);
+    else $readmemh("../../../../tb/Root_of_Trust_pq.hex", pqv);
+    if (pqv[0] === 32'hx) begin $display("TEST FAILED: tb/Root_of_Trust_pq.hex not found"); $finish; end
+    p = 0;
+    while (pqv[p] !== 32'hFFFF_FFFF) begin
+      pq_case(p);
+      p = p + 39 + pqv[p + 29];
+    end
+  endtask
+
   // a state without verified boot: boots at once or never
   task automatic state_case(input logic [31:0] lcw, input logic [31:0] scr, input logic [2:0] s, input logic boots);
     otp_clear(); otp_tokens();
@@ -220,10 +286,11 @@ module Root_of_Trust_tb;
     for (int i = 0; i < 8; i++) cmd_ok(2'd1, 6'(16 + i), TOKH_TEST[32 * (7 - i) +: 32], '0);
     for (int i = 0; i < 8; i++) cmd_ok(2'd1, 6'(24 + i), TOKH_RMA[32 * (7 - i) +: 32], '0);
     cmd_ok(2'd1, 6'd8, 32'hABCD_0001, '0);
-    cmd_ok(2'd1, 6'd50, 32'h5A5A_0000, '0);
-    cmd_ok(2'd1, 6'd50, 32'h0000_A5A5, '0);                 // bits add up
-    cmd(2'd0, 6'd50, '0, '0, e, rd);
+    cmd_ok(2'd1, 6'd60, 32'h5A5A_0000, '0);
+    cmd_ok(2'd1, 6'd60, 32'h0000_A5A5, '0);                 // bits add up
+    cmd(2'd0, 6'd60, '0, '0, e, rd);
     if (e || rd != 32'h5A5A_A5A5) fail($sformatf("spare word %h", rd));
+    cmd_ok(2'd1, 6'd50, 32'h1, '0);                         // LMS key words: open in TEST
     cmd(2'd0, 6'd16, '0, '0, e, rd);
     if (e || rd != TOKH_TEST[255:224]) fail("token hash read");
     cmd_bad(2'd1, 6'd32, 32'hFFFF, '0, 3'd4);               // lifecycle only by transition
@@ -241,7 +308,7 @@ module Root_of_Trust_tb;
     if (e || rd != 32'h1) fail("stuck word");
     stuck = '0;
     // a start while busy is ignored
-    @(negedge clk); cmd_op = 2'd0; cmd_addr = 6'd50; cmd_start = 1'b1;
+    @(negedge clk); cmd_op = 2'd0; cmd_addr = 6'd60; cmd_start = 1'b1;
     @(negedge clk); cmd_start = 1'b1; cmd_addr = 6'd3;
     @(negedge clk); cmd_start = 1'b0;
     while (!cmd_done) @(posedge clk);
@@ -279,7 +346,9 @@ module Root_of_Trust_tb;
     transition(S_PROD, TOK_TEST, W_PROD, 6'd32);
     cmd_bad(2'd1, 6'd9, 32'h1, '0, 3'd4);                   // PROD: the digest is fixed
     cmd_ok(2'd1, 6'd34, 32'h3, '0);
-    cmd_ok(2'd1, 6'd45, 32'h3, '0);
+    cmd_ok(2'd1, 6'd55, 32'h3, '0);                         // spare
+    cmd_bad(2'd1, 6'd35, 32'h1, '0, 3'd4);                  // PROD: the boot policy and the LMS key are fixed
+    cmd_bad(2'd1, 6'd45, 32'h3, '0, 3'd4);
     transition(S_RMA, TOK_RMA, W_RMA, 6'd32);
     // a lifecycle program that does not read back
     otp_clear(); otp_tokens(); otp[32] = W_TEST;
@@ -296,6 +365,32 @@ module Root_of_Trust_tb;
     otp_clear(); otp[32] = W_PROD;
     do_reset();
     transition(S_SCRAP, '0, 32'hFFFF_FFFF, 6'd33);
+
+    // ---- post-quantum boot
+    pq_cases();
+    $display("boot cases with post-quantum boot: %0d", ncase);
+    // escalation and reset while the signature is verified (the first record)
+    for (int ph = 0; ph < 2; ph++) begin
+      pq_load(pq_at);
+      do_reset();
+      send_image(pqv[pq_at + 26], pqv[pq_at + 27], pqv[pq_at + 28], 0);
+      fork
+        send_sig(pq_at + 39, pqv[pq_at + 29], 0);
+        begin wait (u_dut.u_lms.busy && u_dut.u_lms.yi > 9'd3); #1; if (ph == 1) rst_n = 1'b0; end
+      join_any
+      disable fork;
+      sig_valid = 1'b0;
+      if (ph == 0) begin
+        @(negedge clk) esc = 1'b1;
+        @(negedge clk) esc = 1'b0;
+        repeat (5) @(posedge clk);
+        #1 if (lc_state != S_ESC || cpu_en || key_valid || sig_ready || u_dut.u_lms.busy)
+          fail($sformatf("escalation during the signature check: lc %0d cpu %0d key %0d sr %0d busy %0d",
+                         lc_state, cpu_en, key_valid, sig_ready, u_dut.u_lms.busy));
+      end
+      do_reset();
+      if (boot_done || cpu_en || u_dut.u_lms.busy) fail("after escalation / reset in the signature check");
+    end
 
     // ---- escalation: in every phase
     otp_clear(); otp_tokens(); otp[32] = W_DEV;

@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // ============================================================================
-// Root_of_Trust_top v1.0: hardware root of trust for an SoC. It owns the
+// Root_of_Trust_top v1.1: hardware root of trust for an SoC. It owns the
 // device lifecycle, verifies the first boot image before the application CPU
-// may run, and derives the device key that the image is bound to.
+// may run, and derives the device key that the image is bound to. v1.1 adds
+// post-quantum secure boot: the image can be signed with LMS / HSS (RFC 8554,
+// NIST SP 800-208, the CNSA 2.0 firmware signature), verified by an
+// LMS_Verify_top engine against a public key in the OTP, so the image can
+// be updated without reprogramming the OTP.
 // ----------------------------------------------------------------------------
 //  - OTP: 64 words of 32 bits in a one-time-programmable macro outside the
 //    core (programming can only set bits). Map:
@@ -10,7 +14,11 @@
 //      8-15  boot image digest (SHA-256)          16-23 SHA-256 of the test-exit token
 //      24-31 SHA-256 of the RMA token             32    lifecycle word
 //      33    scrap word                           34    anti-rollback (thermometer)
-//      35-63 spare
+//      35    boot policy: 0 the image digest in words 8-15, any other value
+//            post-quantum (signature) boot; bits only set, so it is one-way
+//      36    HSS levels L    37 LMS type    38 LM-OTS type
+//      39-42 LMS identifier I    43-50 LMS root T (n = 24: 49, 50 unused)
+//      51-63 spare
 //    Secrets are read from the OTP when they are used and are not kept in
 //    the core: the UDS only passes through the hash block register while the
 //    key is derived, and that register is cleared afterwards.
@@ -26,10 +34,15 @@
 //    and read back, and takes effect at the next reset. Three wrong tokens
 //    lock the command port until reset.
 //  - Secure boot: in DEV and PROD the first boot image is streamed in as
-//    32-bit words (first word: the image version), hashed with SHA-256 and
-//    compared with the OTP digest; its version must be at least the number
-//    of anti-rollback bits set. Only then is cpu_en raised. TEST and RMA
-//    boot without verification; RAW, SCRAP and INVALID do not boot.
+//    32-bit words (first word: the image version) and hashed with SHA-256.
+//    Digest boot (policy 0): the digest is compared with the OTP digest.
+//    Post-quantum boot (policy set): the image is followed by its LMS / HSS
+//    signature on the sig_* port, in the LMS_Verify_top stream format, over
+//    the 32-byte image digest; the public key comes from OTP words 36-50.
+//    Either way the version must be at least the number of anti-rollback
+//    bits set. Only then is cpu_en raised. TEST and RMA boot without
+//    verification; RAW, SCRAP and INVALID do not boot. pq_err gives the
+//    LMS_Verify_top error code of a rejected signature (0 otherwise).
 //  - Key derivation: after a verified boot, key_out = HMAC-SHA256(UDS,
 //    image digest || lifecycle word), a DICE-style compound device
 //    identifier, valid on a sideload port for a crypto engine; it is not
@@ -71,11 +84,17 @@ module Root_of_Trust_top #(
   input  logic [31:0]  img_data,
   input  logic         img_last,
   output logic         img_ready,
+  // boot image signature (post-quantum boot), after the image
+  input  logic         sig_valid,
+  input  logic [31:0]  sig_data,
+  output logic         sig_ready,
   // state
   output logic         init_done,
   output logic [2:0]   lc_state,
   output logic         boot_done,
   output logic         boot_ok,
+  output logic         boot_pq,
+  output logic [2:0]   pq_err,
   output logic         cpu_en,
   output logic         dbg_en,
   output logic         key_valid,
@@ -98,7 +117,8 @@ module Root_of_Trust_top #(
     endcase
   endfunction
   // OTP word addresses
-  localparam logic [5:0] O_DIG = 6'd8, O_TTOK = 6'd16, O_RTOK = 6'd24, O_LC = 6'd32, O_SCRAP = 6'd33, O_ARB = 6'd34;
+  localparam logic [5:0] O_DIG = 6'd8, O_TTOK = 6'd16, O_RTOK = 6'd24, O_LC = 6'd32, O_SCRAP = 6'd33, O_ARB = 6'd34,
+                         O_POL = 6'd35, O_PK = 6'd36, O_SPARE = 6'd51;
   // SHA-256 of the RAW unlock token ("RAW_UNLOCK_TOKEN")
   localparam logic [255:0] RAW_TOK_HASH = 256'he44f810d65513c0d4f08ccba93fb0f2c4144a6d78d58c871ecdd0edba4c1593e;
   localparam logic [1:0] C_READ = 2'd0, C_PROG = 2'd1, C_TRANS = 2'd2;
@@ -150,7 +170,7 @@ module Root_of_Trust_top #(
   // ---------------- control ----------------
   typedef enum logic [4:0] {
     M_INIT, M_IDLE, M_RD, M_PG, M_PV, M_TOKH, M_TOKC, M_TRPG, M_TRPV,
-    M_IMG, M_IMGH, M_PAD, M_PADH, M_VER, M_KLD, M_KH, M_KMH, M_ESC
+    M_IMG, M_IMGH, M_PAD, M_PADH, M_VER, M_PQK, M_PQV, M_KLD, M_KH, M_KMH, M_ESC
   } mst_t;
   mst_t         ms;
   logic [2:0]   lc;                     // decoded at init
@@ -171,13 +191,45 @@ module Root_of_Trust_top #(
   logic         kouter;                 // key derivation: the outer hash
   logic [255:0] inner;
   wire          boot_dev = lc == S_DEV || lc == S_PROD;
+  // post-quantum boot: the public key from the OTP, the LMS engine
+  logic [31:0]  pk_w [0:14];            // OTP words 36-50
+  logic         lv_start, lv_done, lv_ok, lv_busy;
+  logic [2:0]   lv_code;
+  logic         lv_mready, lv_sready;
+  logic [3:0]   midx;                   // message word (digest word) to send
+  // the streams only open while the engine runs (an idle engine drops words)
+  wire          lv_open = ms == M_PQV && lv_busy;
+  wire          lv_mvalid = lv_open && midx < 4'd8;
+`ifdef FORMAL
+  // formal: the LMS engine is cut out; its outputs are free (any result at
+  // any time), so the properties hold whatever the engine decides
+  (* anyseq *) logic f_lv_sready, f_lv_mready, f_lv_busy, f_lv_done, f_lv_ok;
+  (* anyseq *) logic [2:0] f_lv_code;
+  assign lv_sready = f_lv_sready; assign lv_mready = f_lv_mready; assign lv_busy = f_lv_busy;
+  assign lv_done = f_lv_done; assign lv_ok = f_lv_ok; assign lv_code = f_lv_code;
+`else
+  /* verilator lint_off PINCONNECTEMPTY */  // err_lvl: the failing level is not needed here
+  LMS_Verify_top u_lms (
+    .clk(clk), .rst_n(rst_n), .start(lv_start), .clr(esc || ms == M_ESC),
+    .pk_L(pk_w[0] > 32'd8 ? 4'd0 : pk_w[0][3:0]), .pk_lms(pk_w[1]), .pk_ots(pk_w[2]),
+    .pk_I({pk_w[3], pk_w[4], pk_w[5], pk_w[6]}),
+    .pk_T({pk_w[7], pk_w[8], pk_w[9], pk_w[10], pk_w[11], pk_w[12], pk_w[13], pk_w[14]}),
+    .s_valid(sig_valid && lv_open), .s_data(sig_data), .s_ready(lv_sready),
+    .m_valid(lv_mvalid), .m_data(hh[{3'd7 - midx[2:0], 5'd0} +: 32]), .m_last(midx == 4'd7), .m_nb(3'd4),
+    .m_ready(lv_mready),
+    .busy(lv_busy), .done(lv_done), .ok(lv_ok), .err_code(lv_code), .err_lvl()
+  );
+  /* verilator lint_on PINCONNECTEMPTY */
+`endif
+  assign sig_ready = lv_sready && lv_open;
 
   // permissions of the command port
   function automatic logic prog_ok(input logic [5:0] a, input logic [2:0] s);
     if (a < O_DIG || a >= O_TTOK && a < O_LC) prog_ok = s == S_TEST;                 // UDS, token hashes
     else if (a < O_TTOK) prog_ok = s == S_TEST || s == S_DEV;                         // boot digest
     else if (a == O_ARB) prog_ok = s == S_DEV || s == S_PROD;
-    else if (a > O_ARB) prog_ok = s == S_TEST || s == S_DEV || s == S_PROD;           // spare
+    else if (a >= O_SPARE) prog_ok = s == S_TEST || s == S_DEV || s == S_PROD;       // spare
+    else if (a >= O_POL) prog_ok = s == S_TEST || s == S_DEV;                         // boot policy, LMS key
     else prog_ok = 1'b0;                                                              // lifecycle, scrap
   endfunction
   function automatic logic trans_ok(input logic [2:0] f, input logic [2:0] t);
@@ -225,8 +277,10 @@ module Root_of_Trust_top #(
       init_done <= 1'b0; boot_done <= 1'b0; boot_ok <= 1'b0; cpu_en <= 1'b0; key_valid <= 1'b0; key_out <= '0;
       alert <= 1'b0; alert_code <= '0;
       blk <= '0; sha_go <= 1'b0; sha_init <= 1'b0;
+      boot_pq <= 1'b0; pq_err <= '0; lv_start <= 1'b0; midx <= '0;
+      for (int i = 0; i < 15; i++) pk_w[i] <= '0;
     end else begin
-      cmd_done <= 1'b0; cmd_err <= 1'b0; alert <= 1'b0; sha_go <= 1'b0;
+      cmd_done <= 1'b0; cmd_err <= 1'b0; alert <= 1'b0; sha_go <= 1'b0; lv_start <= 1'b0;
       if (otp_ack) otp_req <= 1'b0;
       if (esc && ms != M_ESC) begin
         ms <= M_ESC; otp_req <= 1'b0;
@@ -234,15 +288,17 @@ module Root_of_Trust_top #(
         alert <= 1'b1; alert_code <= A_ESC;
       end else
         case (ms)
-          // read the lifecycle, scrap and anti-rollback words
+          // read the lifecycle, scrap, anti-rollback and boot policy words
           M_INIT:
             if (!otp_req) begin
               otp_req <= 1'b1; otp_we <= 1'b0; otp_addr <= O_LC + 6'(idx);
             end else if (otp_ack) begin
               idx <= idx + 4'd1;
               if (idx == 4'd0) lcw <= otp_rdata;
-              if (idx == 4'd2) begin
-                arbn <= popc(otp_rdata);
+              if (idx == 4'd1) pdat <= otp_rdata;   // holds the scrap word for the decode below
+              if (idx == 4'd2) arbn <= popc(otp_rdata);
+              if (idx == 4'd3) begin
+                boot_pq <= otp_rdata != '0;
                 lc <= lc_dec(lcw, pdat);
                 init_done <= 1'b1; idx <= '0; ms <= M_IDLE;
                 if (lc_dec(lcw, pdat) == S_INVALID) begin alert <= 1'b1; alert_code <= A_LC; end
@@ -253,7 +309,6 @@ module Root_of_Trust_top #(
                   default: boot_done <= 1'b1;
                 endcase
               end
-              pdat <= otp_rdata;          // holds the scrap word for the decode above
             end
           M_IDLE:
             if (cmd_start) begin
@@ -356,9 +411,12 @@ module Root_of_Trust_top #(
             end
           M_PADH:
             if (!sha_go && !sha_busy) ms <= M_PAD;
-          // compare the digest with the OTP one, word by word (all eight words, whatever they hold)
+          // compare the digest with the OTP one, word by word (all eight words, whatever they hold),
+          // or (post-quantum boot) verify the signature over it
           M_VER:
-            if (!sha_go && !sha_busy && !otp_req && !otp_ack) begin
+            if (boot_pq) begin
+              if (!sha_go && !sha_busy) begin ms <= M_PQK; idx <= '0; end
+            end else if (!sha_go && !sha_busy && !otp_req && !otp_ack) begin
               otp_req <= 1'b1; otp_we <= 1'b0; otp_addr <= O_DIG + 6'(idx);
             end else if (otp_ack) begin
               idx <= idx + 4'd1;
@@ -371,6 +429,26 @@ module Root_of_Trust_top #(
                 end
               end else neq <= neq | (hw != otp_rdata);
             end
+          // ---- post-quantum boot: the LMS public key from the OTP, then the signature
+          M_PQK:
+            if (!otp_req && !otp_ack) begin
+              otp_req <= 1'b1; otp_we <= 1'b0; otp_addr <= O_PK + 6'(idx);
+            end else if (otp_ack) begin
+              pk_w[idx] <= otp_rdata;
+              idx <= idx + 4'd1;
+              if (idx == 4'd14) begin idx <= '0; midx <= '0; lv_start <= 1'b1; ms <= M_PQV; end
+            end
+          M_PQV: begin
+            if (lv_mvalid && lv_mready) midx <= midx + 4'd1;
+            if (lv_done) begin
+              if (lv_ok && !nw_ovf && ver >= 32'(arbn)) begin
+                inner <= hh; kouter <= 1'b0; ms <= M_KLD;
+              end else begin
+                ms <= M_IDLE; boot_done <= 1'b1; alert <= 1'b1; alert_code <= A_BOOT; blk <= '0;
+                pq_err <= lv_code;
+              end
+            end
+          end
           // ---- key: HMAC-SHA256(UDS, digest || lifecycle word); the UDS goes from the OTP
           // into the block register only
           M_KLD:

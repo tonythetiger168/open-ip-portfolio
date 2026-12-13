@@ -30,23 +30,33 @@ module SPDM_apb #(
   input logic rq_valid,
   input logic [7:0] rq_data,
   input logic rq_last,
+  input logic rq_sec,
   output logic rq_ready,
   output logic rs_valid,
   output logic [7:0] rs_data,
   output logic rs_last,
-  input logic rs_ready
+  output logic rs_sec,
+  input logic rs_ready,
+  output logic km_prog,
+  output logic km_go,
+  output logic km_stop,
+  output logic km_dir,
+  output logic [1:0] km_sid,
+  output logic km_ks,
+  output logic [1:0] km_sub,
+  output logic [255:0] km_key
 );
-  localparam logic [31:0] ID_VALUE = 32'h53640100;
+  localparam logic [31:0] ID_VALUE = 32'h53640200;
 
   // ---------------- APB decode ----------------
   wire        acc     = PSEL & PENABLE;
   wire        wr      = acc & PWRITE;
   wire        rd      = acc & ~PWRITE;
   wire [31:0] wmask   = {{8{PSTRB[3]}}, {8{PSTRB[2]}}, {8{PSTRB[1]}}, {8{PSTRB[0]}}};
-  logic [24:0] hit;
+  logic [30:0] hit;
   always_comb begin
     hit = '0;
-    if (PADDR[1:0] == 2'b00 && PADDR[11:2] < 10'd25) hit[PADDR[11:2]] = 1'b1;
+    if (PADDR[1:0] == 2'b00 && PADDR[11:2] < 10'd31) hit[PADDR[11:2]] = 1'b1;
   end
   assign PREADY  = acc;
   assign PSLVERR = acc & ~|hit;
@@ -55,10 +65,13 @@ module SPDM_apb #(
   logic [7:0]    c_ct_exp;
   logic [31:0]   c_asym_id;
   logic [1:0]    c_pset;
+  logic [2:0]    c_kem_en;
   logic [14:0]   c_cc_len;
   logic [3:0]    c_m_en;
   logic [3:0]    c_m_tcb;
   logic [31:0]   c_m_type;
+  logic [31:0]   c_ide_sid;
+  logic [127:0]  c_ide_q;
   logic          c_st_we;
   logic          c_st_sel;
   logic [11:0]   c_st_addr;
@@ -77,10 +90,14 @@ module SPDM_apb #(
   logic          c_rn_ready;
   logic          c_busy;
   logic [1:0]    c_conn;
+  logic          c_v14;
+  logic [1:0]    c_ses;
+  logic [31:0]   c_ses_id;
   logic          c_key_ok;
   logic [1:0]    c_key_pset;
   logic          c_rsp_done;
   logic          c_rsp_err;
+  logic          c_rsp_drop;
   logic [7:0]    c_err_code;
   logic          c_kg_done;
   logic          c_cmd_err;
@@ -90,10 +107,13 @@ module SPDM_apb #(
     .ct_exp(c_ct_exp),
     .asym_id(c_asym_id),
     .pset(c_pset),
+    .kem_en(c_kem_en),
     .cc_len(c_cc_len),
     .m_en(c_m_en),
     .m_tcb(c_m_tcb),
     .m_type(c_m_type),
+    .ide_sid(c_ide_sid),
+    .ide_q(c_ide_q),
     .st_we(c_st_we),
     .st_sel(c_st_sel),
     .st_addr(c_st_addr),
@@ -115,44 +135,63 @@ module SPDM_apb #(
     .rq_valid(rq_valid),
     .rq_data(rq_data),
     .rq_last(rq_last),
+    .rq_sec(rq_sec),
     .rq_ready(rq_ready),
     .rs_valid(rs_valid),
     .rs_data(rs_data),
     .rs_last(rs_last),
+    .rs_sec(rs_sec),
     .rs_ready(rs_ready),
+    .km_prog(km_prog),
+    .km_go(km_go),
+    .km_stop(km_stop),
+    .km_dir(km_dir),
+    .km_sid(km_sid),
+    .km_ks(km_ks),
+    .km_sub(km_sub),
+    .km_key(km_key),
     .busy(c_busy),
     .conn(c_conn),
+    .v14(c_v14),
+    .ses(c_ses),
+    .ses_id(c_ses_id),
     .key_ok(c_key_ok),
     .key_pset(c_key_pset),
     .rsp_done(c_rsp_done),
     .rsp_err(c_rsp_err),
+    .rsp_drop(c_rsp_drop),
     .err_code(c_err_code),
     .kg_done(c_kg_done),
     .cmd_err(c_cmd_err)
   );
 
   // ---------------- registers ----------------
-  logic [6:0] irq_status, irq_enable, irq_set;
+  logic [7:0] irq_status, irq_enable, irq_set;
   logic [31:0] scratch;
-  logic [10:0] r_CFG;   // 12'h014 CFG
+  logic [13:0] r_CFG;   // 12'h014 CFG
   logic [31:0] r_ASYM;   // 12'h018 ASYM
   logic [14:0] r_CCLEN;   // 12'h01C CCLEN
   logic [7:0] r_MEAS;   // 12'h020 MEAS
   logic [31:0] r_MTYPE;   // 12'h024 MTYPE
-  logic [31:0] h_STORE0;   // 12'h028 STORE0 holding register
-  logic [12:0] h_STORE1;   // 12'h02C STORE1 holding register
-  logic [31:0] r_SEED0;   // 12'h030 SEED0
-  logic [31:0] r_SEED1;   // 12'h034 SEED1
-  logic [31:0] r_SEED2;   // 12'h038 SEED2
-  logic [31:0] r_SEED3;   // 12'h03C SEED3
-  logic [31:0] r_SEED4;   // 12'h040 SEED4
-  logic [31:0] r_SEED5;   // 12'h044 SEED5
-  logic [31:0] r_SEED6;   // 12'h048 SEED6
-  logic [31:0] r_SEED7;   // 12'h04C SEED7
-  logic [2:0] p_CMD;   // 12'h050 CMD (pulses)
-  logic [31:0] h_PK0;   // 12'h054 PK0 holding register
-  logic [0:0] h_PK1;   // 12'h058 PK1 holding register
-  logic [31:0] h_RN;   // 12'h05C RN holding register
+  logic [31:0] r_IDE;   // 12'h028 IDE
+  logic [31:0] r_IDEQ0;   // 12'h02C IDEQ0
+  logic [31:0] r_IDEQ1;   // 12'h030 IDEQ1
+  logic [31:0] r_IDEQ2;   // 12'h034 IDEQ2
+  logic [31:0] r_IDEQ3;   // 12'h038 IDEQ3
+  logic [31:0] h_STORE0;   // 12'h03C STORE0 holding register
+  logic [12:0] h_STORE1;   // 12'h040 STORE1 holding register
+  logic [31:0] r_SEED0;   // 12'h044 SEED0
+  logic [31:0] r_SEED1;   // 12'h048 SEED1
+  logic [31:0] r_SEED2;   // 12'h04C SEED2
+  logic [31:0] r_SEED3;   // 12'h050 SEED3
+  logic [31:0] r_SEED4;   // 12'h054 SEED4
+  logic [31:0] r_SEED5;   // 12'h058 SEED5
+  logic [31:0] r_SEED6;   // 12'h05C SEED6
+  logic [31:0] r_SEED7;   // 12'h060 SEED7
+  logic [2:0] p_CMD;   // 12'h064 CMD (pulses)
+  logic [31:0] h_PK0;   // 12'h068 PK0 holding register
+  logic [0:0] h_PK1;   // 12'h06C PK1 holding register
+  logic [31:0] h_RN;   // 12'h070 RN holding register
   logic vld_STORE;
   logic avail_PK;
   logic full_RN;
@@ -160,11 +199,16 @@ module SPDM_apb #(
   always_ff @(posedge PCLK or negedge PRESETN) begin
     if (!PRESETN) begin
       irq_status <= '0; irq_enable <= '0; scratch <= '0;
-      r_CFG <= 11'h0;
+      r_CFG <= 14'h0;
       r_ASYM <= 32'h0;
       r_CCLEN <= 15'h0;
       r_MEAS <= 8'h0;
       r_MTYPE <= 32'h0;
+      r_IDE <= 32'h0;
+      r_IDEQ0 <= 32'h0;
+      r_IDEQ1 <= 32'h0;
+      r_IDEQ2 <= 32'h0;
+      r_IDEQ3 <= 32'h0;
       h_STORE0 <= '0;
       h_STORE1 <= '0;
       r_SEED0 <= 32'h0;
@@ -183,33 +227,38 @@ module SPDM_apb #(
       avail_PK <= 1'b0;
       full_RN <= 1'b0;
     end else begin
-      irq_status <= (irq_status & ~((wr && hit[1]) ? PWDATA[6:0] & wmask[6:0] : '0)) | irq_set;
-      if (wr && hit[2]) irq_enable <= (irq_enable & ~wmask[6:0]) | (PWDATA[6:0] & wmask[6:0]);
+      irq_status <= (irq_status & ~((wr && hit[1]) ? PWDATA[7:0] & wmask[7:0] : '0)) | irq_set;
+      if (wr && hit[2]) irq_enable <= (irq_enable & ~wmask[7:0]) | (PWDATA[7:0] & wmask[7:0]);
       if (wr && hit[4]) scratch <= (scratch & ~wmask) | (PWDATA & wmask);
-      if (wr && hit[5]) r_CFG <= (r_CFG & ~wmask[10:0]) | (PWDATA[10:0] & wmask[10:0]);
+      if (wr && hit[5]) r_CFG <= (r_CFG & ~wmask[13:0]) | (PWDATA[13:0] & wmask[13:0]);
       if (wr && hit[6]) r_ASYM <= (r_ASYM & ~wmask[31:0]) | (PWDATA[31:0] & wmask[31:0]);
       if (wr && hit[7]) r_CCLEN <= (r_CCLEN & ~wmask[14:0]) | (PWDATA[14:0] & wmask[14:0]);
       if (wr && hit[8]) r_MEAS <= (r_MEAS & ~wmask[7:0]) | (PWDATA[7:0] & wmask[7:0]);
       if (wr && hit[9]) r_MTYPE <= (r_MTYPE & ~wmask[31:0]) | (PWDATA[31:0] & wmask[31:0]);
-      if (wr && hit[12]) r_SEED0 <= (r_SEED0 & ~wmask[31:0]) | (PWDATA[31:0] & wmask[31:0]);
-      if (wr && hit[13]) r_SEED1 <= (r_SEED1 & ~wmask[31:0]) | (PWDATA[31:0] & wmask[31:0]);
-      if (wr && hit[14]) r_SEED2 <= (r_SEED2 & ~wmask[31:0]) | (PWDATA[31:0] & wmask[31:0]);
-      if (wr && hit[15]) r_SEED3 <= (r_SEED3 & ~wmask[31:0]) | (PWDATA[31:0] & wmask[31:0]);
-      if (wr && hit[16]) r_SEED4 <= (r_SEED4 & ~wmask[31:0]) | (PWDATA[31:0] & wmask[31:0]);
-      if (wr && hit[17]) r_SEED5 <= (r_SEED5 & ~wmask[31:0]) | (PWDATA[31:0] & wmask[31:0]);
-      if (wr && hit[18]) r_SEED6 <= (r_SEED6 & ~wmask[31:0]) | (PWDATA[31:0] & wmask[31:0]);
-      if (wr && hit[19]) r_SEED7 <= (r_SEED7 & ~wmask[31:0]) | (PWDATA[31:0] & wmask[31:0]);
-      p_CMD <= (wr && hit[20]) ? PWDATA[2:0] & wmask[2:0] : '0;
-      if (wr && hit[10]) h_STORE0 <= (h_STORE0 & ~wmask[31:0]) | (PWDATA[31:0] & wmask[31:0]);
-      if (wr && hit[11]) h_STORE1 <= (h_STORE1 & ~wmask[12:0]) | (PWDATA[12:0] & wmask[12:0]);
-      vld_STORE <= wr && hit[11];
-      if (c_pk_valid && (!avail_PK || (rd && hit[22]))) begin
+      if (wr && hit[10]) r_IDE <= (r_IDE & ~wmask[31:0]) | (PWDATA[31:0] & wmask[31:0]);
+      if (wr && hit[11]) r_IDEQ0 <= (r_IDEQ0 & ~wmask[31:0]) | (PWDATA[31:0] & wmask[31:0]);
+      if (wr && hit[12]) r_IDEQ1 <= (r_IDEQ1 & ~wmask[31:0]) | (PWDATA[31:0] & wmask[31:0]);
+      if (wr && hit[13]) r_IDEQ2 <= (r_IDEQ2 & ~wmask[31:0]) | (PWDATA[31:0] & wmask[31:0]);
+      if (wr && hit[14]) r_IDEQ3 <= (r_IDEQ3 & ~wmask[31:0]) | (PWDATA[31:0] & wmask[31:0]);
+      if (wr && hit[17]) r_SEED0 <= (r_SEED0 & ~wmask[31:0]) | (PWDATA[31:0] & wmask[31:0]);
+      if (wr && hit[18]) r_SEED1 <= (r_SEED1 & ~wmask[31:0]) | (PWDATA[31:0] & wmask[31:0]);
+      if (wr && hit[19]) r_SEED2 <= (r_SEED2 & ~wmask[31:0]) | (PWDATA[31:0] & wmask[31:0]);
+      if (wr && hit[20]) r_SEED3 <= (r_SEED3 & ~wmask[31:0]) | (PWDATA[31:0] & wmask[31:0]);
+      if (wr && hit[21]) r_SEED4 <= (r_SEED4 & ~wmask[31:0]) | (PWDATA[31:0] & wmask[31:0]);
+      if (wr && hit[22]) r_SEED5 <= (r_SEED5 & ~wmask[31:0]) | (PWDATA[31:0] & wmask[31:0]);
+      if (wr && hit[23]) r_SEED6 <= (r_SEED6 & ~wmask[31:0]) | (PWDATA[31:0] & wmask[31:0]);
+      if (wr && hit[24]) r_SEED7 <= (r_SEED7 & ~wmask[31:0]) | (PWDATA[31:0] & wmask[31:0]);
+      p_CMD <= (wr && hit[25]) ? PWDATA[2:0] & wmask[2:0] : '0;
+      if (wr && hit[15]) h_STORE0 <= (h_STORE0 & ~wmask[31:0]) | (PWDATA[31:0] & wmask[31:0]);
+      if (wr && hit[16]) h_STORE1 <= (h_STORE1 & ~wmask[12:0]) | (PWDATA[12:0] & wmask[12:0]);
+      vld_STORE <= wr && hit[16];
+      if (c_pk_valid && (!avail_PK || (rd && hit[27]))) begin
         h_PK0[31:0] <= c_pk_data[31:0];
         h_PK1 <= c_pk_last;
         avail_PK <= 1'b1;
-      end else if (rd && hit[22]) avail_PK <= 1'b0;
-      if (wr && hit[23] && !full_RN) h_RN <= (h_RN & ~wmask[31:0]) | (PWDATA[31:0] & wmask[31:0]);
-      if (wr && hit[23] && !full_RN) full_RN <= 1'b1;
+      end else if (rd && hit[27]) avail_PK <= 1'b0;
+      if (wr && hit[28] && !full_RN) h_RN <= (h_RN & ~wmask[31:0]) | (PWDATA[31:0] & wmask[31:0]);
+      if (wr && hit[28] && !full_RN) full_RN <= 1'b1;
       else if (full_RN && c_rn_ready) full_RN <= 1'b0;
     end
   end
@@ -218,11 +267,17 @@ module SPDM_apb #(
   assign c_ct_exp = r_CFG[7:0];
   assign c_pset = r_CFG[9:8];
   assign c_kg_sel = r_CFG[10:10];
+  assign c_kem_en = r_CFG[13:11];
   assign c_asym_id = r_ASYM[31:0];
   assign c_cc_len = r_CCLEN[14:0];
   assign c_m_en = r_MEAS[3:0];
   assign c_m_tcb = r_MEAS[7:4];
   assign c_m_type = r_MTYPE[31:0];
+  assign c_ide_sid = r_IDE[31:0];
+  assign c_ide_q[31:0] = r_IDEQ0[31:0];
+  assign c_ide_q[63:32] = r_IDEQ1[31:0];
+  assign c_ide_q[95:64] = r_IDEQ2[31:0];
+  assign c_ide_q[127:96] = r_IDEQ3[31:0];
   assign c_st_data[31:0] = h_STORE0[31:0];
   assign c_st_addr[11:0] = h_STORE1[11:0];
   assign c_st_sel = h_STORE1[12:12];
@@ -239,7 +294,7 @@ module SPDM_apb #(
   assign c_clr = p_CMD[2:2];
   assign c_rn_data[31:0] = h_RN[31:0];
   assign c_st_we = vld_STORE;
-  assign c_pk_ready = ~avail_PK | (rd & hit[22]);
+  assign c_pk_ready = ~avail_PK | (rd & hit[27]);
   assign c_rn_valid = full_RN;
 
   // ---------------- interrupts and flags ----------------
@@ -249,9 +304,10 @@ module SPDM_apb #(
     irq_set[1] = c_rsp_err;
     irq_set[2] = c_kg_done;
     irq_set[3] = c_cmd_err;
-    irq_set[4] = c_pk_valid & (~avail_PK | (rd & hit[22]));
-    irq_set[5] = full_RN & c_rn_ready;
-    irq_set[6] = wr & (hit[23]) & full_RN;
+    irq_set[4] = c_rsp_drop;
+    irq_set[5] = c_pk_valid & (~avail_PK | (rd & hit[27]));
+    irq_set[6] = full_RN & c_rn_ready;
+    irq_set[7] = wr & (hit[28]) & full_RN;
   end
   assign irq = |(irq_status & irq_enable);
   wire [1:0] flags = {full_RN, avail_PK};
@@ -271,12 +327,18 @@ module SPDM_apb #(
       10'd7: apb_rdata = 32'(r_CCLEN);
       10'd8: apb_rdata = 32'(r_MEAS);
       10'd9: apb_rdata = 32'(r_MTYPE);
-      10'd10: apb_rdata = 32'(h_STORE0);
-      10'd11: apb_rdata = 32'(h_STORE1);
-      10'd21: apb_rdata = 32'(h_PK0);
-      10'd22: apb_rdata = 32'(h_PK1);
-      10'd23: apb_rdata = 32'(h_RN);
-      10'd24: apb_rdata = 32'({c_err_code, c_key_pset, c_key_ok, c_conn, c_busy});
+      10'd10: apb_rdata = 32'(r_IDE);
+      10'd11: apb_rdata = 32'(r_IDEQ0);
+      10'd12: apb_rdata = 32'(r_IDEQ1);
+      10'd13: apb_rdata = 32'(r_IDEQ2);
+      10'd14: apb_rdata = 32'(r_IDEQ3);
+      10'd15: apb_rdata = 32'(h_STORE0);
+      10'd16: apb_rdata = 32'(h_STORE1);
+      10'd26: apb_rdata = 32'(h_PK0);
+      10'd27: apb_rdata = 32'(h_PK1);
+      10'd28: apb_rdata = 32'(h_RN);
+      10'd29: apb_rdata = 32'({c_ses, c_v14, c_err_code, c_key_pset, c_key_ok, c_conn, c_busy});
+      10'd30: apb_rdata = 32'({c_ses_id});
       default: apb_rdata = '0;
     endcase
   end

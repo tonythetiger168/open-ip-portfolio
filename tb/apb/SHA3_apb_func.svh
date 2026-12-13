@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // SHA3-specific part of tb/SHA3_apb_tb.sv: cases of tb/SHA3_vec.hex (from
-// Python's hashlib) run entirely through the registers: CTRL.mode and
-// CMD.start, each message word through MSG0..MSG2, the digest or SHAKE
+// Python's hashlib; cSHAKE and KMAC from its SP 800-185 model) run entirely
+// through the registers: CTRL.mode and CMD.start, each message word through MSG0..MSG2, the digest or SHAKE
 // stream read back from DIGEST0..DIGEST2 and compared, IRQ DONE after a
 // digest. Also: a refused word and a reserved mode (IRQ ERR), MSG written
 // while the core permutes (held, then MSG_OVF on one more write), an empty
 // DIGEST read, STATUS.busy, and the interrupt pin, enabled and masked.
-logic [63:0] sv [0:8191];
+logic [63:0] sv [0:16383];
 int          sp;
 
 task automatic sh_put(input logic [63:0] w, input int nb, input bit last);
@@ -23,11 +23,11 @@ task automatic sh_get(output logic [63:0] w, output bit last);
 endtask
 // the case at sv[sp]; sp moves past it
 task automatic sh_case;
-  logic [2:0]  m;
+  logic [3:0]  m;
   logic [63:0] w;
   bit          l;
   int          nb, ow, nw;
-  m  = sv[sp][58:56];
+  m  = sv[sp][59:56];
   ow = int'(sv[sp][55:40]);
   nb = int'(sv[sp][31:0]);
   nw = (nb + 7) / 8;
@@ -40,9 +40,9 @@ task automatic sh_case;
   for (int i = 0; i < ow; i++) begin
     sh_get(w, l);
     if (w !== sv[sp + 1 + nw + i]) fail($sformatf("SHA3 mode %0d len %0d word %0d: %h, expected %h", m, nb, i, w, sv[sp + 1 + nw + i]));
-    if (l !== (m < 3'd4 && i == ow - 1)) fail($sformatf("SHA3 mode %0d len %0d word %0d: last %b", m, nb, i, l));
+    if (l !== (m < 4'd4 && i == ow - 1)) fail($sformatf("SHA3 mode %0d len %0d word %0d: last %b", m, nb, i, l));
   end
-  if (m < 3'd4) begin
+  if (m < 4'd4) begin
     cycles(2);
     rd(A_IRQ_STATUS);
     if (!rdv[IRQ_DONE]) fail("no DONE after the digest");
@@ -50,7 +50,7 @@ task automatic sh_case;
   end else begin
     // SHAKE keeps squeezing into DIGEST: stop the core (reserved mode), then
     // drop the word it left in the holding register
-    wr(A_CTRL, 6); wr(A_CMD, 1);
+    wr(A_CTRL, 8 + (sp % 8)); wr(A_CMD, 1);
     rd(A_FLAGS);
     if (rdv[FLAG_DIGEST_AVAIL]) rd(A_DIGEST2);
     rd_exp(A_FLAGS, 0);
@@ -66,7 +66,7 @@ task automatic ip_func;
   else $readmemh("../../../../tb/SHA3_vec.hex", sv);
   // the register tests may have left a word in MSG and started nothing:
   // a reserved-mode start wipes the core and drops it
-  wr(A_CTRL, 7);
+  wr(A_CTRL, 15);
   wr(A_CMD, 1);
   cycles(2);
   rd(A_IRQ_STATUS);
@@ -79,7 +79,12 @@ task automatic ip_func;
   sp = 0;
   for (int k = 0; k < 60 && sv[sp][63:56] != 8'hFF; k++) begin
     sh_case();
-    if (k == 0 && irq !== 1'b1 && sv[0][58:56] < 3'd4) fail("irq pin low with DONE enabled");
+    if (k == 0 && irq !== 1'b1 && sv[0][59:56] < 4'd4) fail("irq pin low with DONE enabled");
+  end
+  // then the next cSHAKE / KMAC cases (12 in all)
+  for (int k = 0; k < 12 && sv[sp][63:56] != 8'hFF; ) begin
+    if (sv[sp][59:56] >= 4'd6) begin sh_case(); k++; end
+    else sp = sp + 1 + int'((sv[sp][31:0] + 7) / 8) + int'(sv[sp][55:40]);
   end
   // a refused word (short, not last) in the middle of a SHA3-256 message
   wr(A_IRQ_STATUS, IRQ_ALL);
@@ -118,7 +123,7 @@ task automatic ip_func;
   if (!rdv[IRQ_DIGEST_AVAIL]) fail("no DIGEST_AVAIL");
   sh_get(w, l); sh_get(w, l);
   if (l) fail("SHAKE word with last set");
-  wr(A_CTRL, 6); wr(A_CMD, 1);
+  wr(A_CTRL, 8); wr(A_CMD, 1);
   cycles(2);
   rd_exp(A_STATUS, 0);
   // drop the word the core left in DIGEST before the wipe

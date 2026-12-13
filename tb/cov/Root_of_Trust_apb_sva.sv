@@ -20,6 +20,7 @@ module Root_of_Trust_apb_sva (
   input logic  c_cmd_start,
   input logic [31:0] c_img_data,
   input logic  c_img_last,
+  input logic [31:0] c_sig_data,
   input logic [31:0] c_cmd_rdata,
   input logic  c_cmd_busy,
   input logic  c_init_done,
@@ -29,8 +30,12 @@ module Root_of_Trust_apb_sva (
   input logic  c_dbg_en,
   input logic  c_key_valid,
   input logic [2:0] c_alert_code,
+  input logic  c_boot_pq,
+  input logic [2:0] c_pq_err,
   input logic  c_img_valid,
   input logic  c_img_ready,
+  input logic  c_sig_valid,
+  input logic  c_sig_ready,
   input logic  c_cmd_done,
   input logic  c_cmd_err,
   input logic  c_boot_done,
@@ -39,13 +44,14 @@ module Root_of_Trust_apb_sva (
   `COV_CLOCKING(PCLK, !PRESETN)
   wire        m_wr  = PSEL && PENABLE && PWRITE;
   wire        m_rd  = PSEL && PENABLE && !PWRITE;
-  wire        m_map = PADDR[1:0] == 2'b00 && (PADDR >> 2) < 16;
+  wire        m_map = PADDR[1:0] == 2'b00 && (PADDR >> 2) < 17;
   wire [9:0] m_idx = PADDR[11:2];
   wire [31:0] m_be  = {{8{PSTRB[3]}}, {8{PSTRB[2]}}, {8{PSTRB[1]}}, {8{PSTRB[0]}}};
-  logic [31:0] m_w [0:15];          // model of every stored word
-  logic [5:0] m_set;                // interrupt bits set this clock
+  logic [31:0] m_w [0:16];          // model of every stored word
+  logic [7:0] m_set;                // interrupt bits set this clock
   logic [31:0] m_pulse_CMD;
   logic m_state_IMG;          // full / valid pulse / available
+  logic m_state_SIG;          // full / valid pulse / available
 
   always_comb begin
     m_set = '0;
@@ -55,6 +61,8 @@ module Root_of_Trust_apb_sva (
     if (c_alert) m_set[3] = 1'b1;
     if (m_state_IMG && c_img_ready) m_set[4] = 1'b1;
     if (m_wr && m_map && (m_idx == 12 || m_idx == 13) && m_state_IMG) m_set[5] = 1'b1;
+    if (m_state_SIG && c_sig_ready) m_set[6] = 1'b1;
+    if (m_wr && m_map && (m_idx == 14) && m_state_SIG) m_set[7] = 1'b1;
   end
 
   always_ff @(posedge PCLK or negedge PRESETN) begin
@@ -75,11 +83,13 @@ module Root_of_Trust_apb_sva (
       m_w[13] <= 32'h0;
       m_w[14] <= 32'h0;
       m_w[15] <= 32'h0;
+      m_w[16] <= 32'h0;
       m_pulse_CMD <= 0;
       m_state_IMG <= 0;
+      m_state_SIG <= 0;
     end else begin
       m_w[1] <= (m_w[1] & ~((m_wr && m_map && m_idx == 1) ? PWDATA & m_be : 0)) | 32'(m_set);
-      if (m_wr && m_map && m_idx == 2) m_w[2] <= ((m_w[2] & ~m_be) | (PWDATA & m_be)) & 32'h3F;
+      if (m_wr && m_map && m_idx == 2) m_w[2] <= ((m_w[2] & ~m_be) | (PWDATA & m_be)) & 32'hFF;
       if (m_wr && m_map && m_idx == 4) m_w[4] <= ((m_w[4] & ~m_be) | (PWDATA & m_be)) & 32'hFFFFFFFF;
       if (m_wr && m_map && m_idx == 5) m_w[5] <= ((m_w[5] & ~m_be) | (PWDATA & m_be)) & 32'hFF;
       if (m_wr && m_map && m_idx == 6) m_w[6] <= ((m_w[6] & ~m_be) | (PWDATA & m_be)) & 32'hFFFFFFFF;
@@ -92,15 +102,18 @@ module Root_of_Trust_apb_sva (
       if (m_wr && m_map && m_idx == 13 && !m_state_IMG) m_w[13] <= ((m_w[13] & ~m_be) | (PWDATA & m_be)) & 32'h1;
       if (m_wr && m_map && m_idx == 13 && !m_state_IMG) m_state_IMG <= 1;
       if (m_state_IMG && c_img_ready) m_state_IMG <= 0;
+      if (m_wr && m_map && m_idx == 14 && !m_state_SIG) m_w[14] <= ((m_w[14] & ~m_be) | (PWDATA & m_be)) & 32'hFFFFFFFF;
+      if (m_wr && m_map && m_idx == 14 && !m_state_SIG) m_state_SIG <= 1;
+      if (m_state_SIG && c_sig_ready) m_state_SIG <= 0;
     end
   end
 
   function automatic logic [31:0] m_read(input logic [9:0] i);
     case (i)
-      0: return 32'h52540100;
+      0: return 32'h52540101;
       1: return m_w[1];
       2: return m_w[2];
-      3: return 32'({m_state_IMG});
+      3: return 32'({m_state_SIG, m_state_IMG});
       4: return m_w[4];
       5: return m_w[5];
       6: return m_w[6];
@@ -111,8 +124,9 @@ module Root_of_Trust_apb_sva (
       11: return 0;
       12: return m_w[12];
       13: return m_w[13];
-      14: return (32'(c_cmd_rdata) << 0);
-      15: return (32'(c_cmd_busy) << 0) | (32'(c_init_done) << 1) | (32'(c_lc_state) << 2) | (32'(c_boot_ok) << 5) | (32'(c_cpu_en) << 6) | (32'(c_dbg_en) << 7) | (32'(c_key_valid) << 8) | (32'(c_alert_code) << 9);
+      14: return m_w[14];
+      15: return (32'(c_cmd_rdata) << 0);
+      16: return (32'(c_cmd_busy) << 0) | (32'(c_init_done) << 1) | (32'(c_lc_state) << 2) | (32'(c_boot_ok) << 5) | (32'(c_cpu_en) << 6) | (32'(c_dbg_en) << 7) | (32'(c_key_valid) << 8) | (32'(c_alert_code) << 9) | (32'(c_boot_pq) << 12) | (32'(c_pq_err) << 13);
       default: return 0;
     endcase
   endfunction
@@ -123,7 +137,7 @@ module Root_of_Trust_apb_sva (
   `SVA_IMP(a_read_data, m_rd && m_map, PRDATA == m_read(m_idx))
   `SVA_IMP(a_unmapped_read_zero, m_rd && !m_map, PRDATA == 0)
   `SVA_IMP(a_prdata_zero_outside_read, !m_rd, PRDATA == 0)
-  `SVA_INV(a_irq_pin, irq == |(m_w[1][5:0] & m_w[2][5:0]))
+  `SVA_INV(a_irq_pin, irq == |(m_w[1][7:0] & m_w[2][7:0]))
   `SVA_INV(a_core_cmd_op, c_cmd_op == m_w[5][1:0])
   `SVA_INV(a_core_cmd_addr, c_cmd_addr == m_w[5][7:2])
   `SVA_INV(a_core_cmd_data, c_cmd_data == m_w[6][31:0])
@@ -134,8 +148,10 @@ module Root_of_Trust_apb_sva (
   `SVA_INV(a_core_cmd_start, c_cmd_start == m_pulse_CMD[0])
   `SVA_INV(a_core_img_data, c_img_data == m_w[12][31:0])
   `SVA_INV(a_core_img_last, c_img_last == m_w[13][0:0])
+  `SVA_INV(a_core_sig_data, c_sig_data == m_w[14][31:0])
   `SVA_INV(a_core_img_valid, c_img_valid == m_state_IMG)
-  `SVA_RST(a_reset_values, !PRESETN, PRDATA == 0 && !irq && c_cmd_op == 2'h0 && c_cmd_addr == 6'h0 && c_cmd_data == 32'h0 && c_token[31:0] == 32'h0 && c_token[63:32] == 32'h0 && c_token[95:64] == 32'h0 && c_token[127:96] == 32'h0 && c_cmd_start == 1'h0 && c_img_data == 32'h0 && c_img_last == 1'h0 && !c_img_valid)
+  `SVA_INV(a_core_sig_valid, c_sig_valid == m_state_SIG)
+  `SVA_RST(a_reset_values, !PRESETN, PRDATA == 0 && !irq && c_cmd_op == 2'h0 && c_cmd_addr == 6'h0 && c_cmd_data == 32'h0 && c_token[31:0] == 32'h0 && c_token[63:32] == 32'h0 && c_token[95:64] == 32'h0 && c_token[127:96] == 32'h0 && c_cmd_start == 1'h0 && c_img_data == 32'h0 && c_img_last == 1'h0 && c_sig_data == 32'h0 && !c_img_valid && !c_sig_valid)
 
   // ---------------- functional coverage ----------------
   `FC(rd_ID, m_rd && m_map && m_idx == 0)
@@ -166,10 +182,12 @@ module Root_of_Trust_apb_sva (
   `FC(wr_IMG0, m_wr && m_map && m_idx == 12)
   `FC(rd_IMG1, m_rd && m_map && m_idx == 13)
   `FC(wr_IMG1, m_wr && m_map && m_idx == 13)
-  `FC(rd_RDATA, m_rd && m_map && m_idx == 14)
-  `FC(wr_RDATA, m_wr && m_map && m_idx == 14)
-  `FC(rd_STATUS, m_rd && m_map && m_idx == 15)
-  `FC(wr_STATUS, m_wr && m_map && m_idx == 15)
+  `FC(rd_SIG, m_rd && m_map && m_idx == 14)
+  `FC(wr_SIG, m_wr && m_map && m_idx == 14)
+  `FC(rd_RDATA, m_rd && m_map && m_idx == 15)
+  `FC(wr_RDATA, m_wr && m_map && m_idx == 15)
+  `FC(rd_STATUS, m_rd && m_map && m_idx == 16)
+  `FC(wr_STATUS, m_wr && m_map && m_idx == 16)
   `FC(unmapped_read, m_rd && !m_map && PADDR[1:0] == 0)
   `FC(unmapped_write, m_wr && !m_map && PADDR[1:0] == 0)
   `FC(misaligned_read, m_rd && PADDR[1:0] != 0)
@@ -202,10 +220,21 @@ module Root_of_Trust_apb_sva (
   `FC(irq_IMG_OVF_cleared, m_w[1][5] && m_wr && m_map && m_idx == 1 && PWDATA[5] && PSTRB[0])
   `FC(irq_IMG_OVF_masked, m_w[1][5] && !m_w[2][5])
   `FC(irq_IMG_OVF_drives_pin, m_w[1][5] && m_w[2][5] && irq)
+  `FC(irq_SIG_DONE_set, m_set[6])
+  `FC(irq_SIG_DONE_cleared, m_w[1][6] && m_wr && m_map && m_idx == 1 && PWDATA[6] && PSTRB[0])
+  `FC(irq_SIG_DONE_masked, m_w[1][6] && !m_w[2][6])
+  `FC(irq_SIG_DONE_drives_pin, m_w[1][6] && m_w[2][6] && irq)
+  `FC(irq_SIG_OVF_set, m_set[7])
+  `FC(irq_SIG_OVF_cleared, m_w[1][7] && m_wr && m_map && m_idx == 1 && PWDATA[7] && PSTRB[0])
+  `FC(irq_SIG_OVF_masked, m_w[1][7] && !m_w[2][7])
+  `FC(irq_SIG_OVF_drives_pin, m_w[1][7] && m_w[2][7] && irq)
   `FC(cmd_cmd_start, m_pulse_CMD[0])
   `FC(IMG_handshake, m_state_IMG && c_img_ready)
   `FC(IMG_backpressure, m_state_IMG && !c_img_ready)
   `FC(IMG_write_while_full, m_wr && m_map && m_idx == 13 && m_state_IMG)
+  `FC(SIG_handshake, m_state_SIG && c_sig_ready)
+  `FC(SIG_backpressure, m_state_SIG && !c_sig_ready)
+  `FC(SIG_write_while_full, m_wr && m_map && m_idx == 14 && m_state_SIG)
   `FC_RST(reset_with_pending_irq, PRESETN && m_w[1] != 0 ##1 !PRESETN)
 endmodule
 

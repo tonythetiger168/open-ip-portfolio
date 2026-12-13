@@ -7,6 +7,10 @@
 //    64-word message schedule; the round constants and the initial value are
 //    computed from the cube and square roots of the first primes, as FIPS
 //    180-4 defines them) and decides whether the boot must pass;
+//  * in post-quantum boot (OTP word 35 set) verifies the LMS / HSS signature
+//    words the core took over the image digest with its own LMS model
+//    (lms_model.svh) and the public key words the core read, and predicts
+//    pq_err;
 //  * computes the expected key, HMAC(UDS, digest || lifecycle word), with
 //    the UDS words the core read;
 //  * hashes each transition token and compares it with the stored hash, and
@@ -25,7 +29,11 @@ module Root_of_Trust_sva (
   input logic [127:0] token,
   input logic         img_valid, img_last, img_ready,
   input logic [31:0]  img_data,
+  input logic         sig_valid, sig_ready,
+  input logic [31:0]  sig_data,
   input logic         init_done, boot_done, boot_ok, cpu_en, dbg_en, key_valid, alert, esc,
+  input logic         boot_pq,
+  input logic [2:0]   pq_err,
   input logic [2:0]   lc_state, alert_code,
   input logic [255:0] key_out,
   // internal: the hash block register, which must be clear whenever the core is idle
@@ -121,7 +129,8 @@ module Root_of_Trust_sva (
     if (a <= 7 || a >= 16 && a <= 31) can_prog = s == TEST;
     else if (a <= 15) can_prog = s == TEST || s == DEV;
     else if (a == 34) can_prog = s == DEV || s == PROD;
-    else if (a >= 35) can_prog = s == TEST || s == DEV || s == PROD;
+    else if (a >= 35 && a <= 50) can_prog = s == TEST || s == DEV;      // boot policy, LMS key
+    else if (a >= 51) can_prog = s == TEST || s == DEV || s == PROD;
     else can_prog = 0;
   endfunction
   function automatic bit can_go(input logic [2:0] f, input logic [2:0] t);
@@ -129,6 +138,22 @@ module Root_of_Trust_sva (
              || t == SCRAP && f != SCRAP;
   endfunction
   localparam logic [255:0] RAW_HASH = 256'he44f810d65513c0d4f08ccba93fb0f2c4144a6d78d58c871ecdd0edba4c1593e;
+
+  // ---------------- post-quantum boot: LMS model ----------------
+  `include "lms_model.svh"
+  bit  m_pq, pq_evald;
+  // verify the signature words taken so far (once, when the core acts on the result)
+  task automatic pq_eval(input logic [255:0] dig, input int nimg_v, input logic [31:0] ver,
+                         input logic [5:0] arb, output bit vok);
+    lm_r_L = ov[36] > 32'd8 ? 4'd0 : ov[36][3:0];
+    lm_r_lms = ov[37]; lm_r_ots = ov[38];
+    lm_r_I = {ov[39], ov[40], ov[41], ov[42]};
+    for (int i = 0; i < 8; i++) lm_r_T[255 - 32 * i -: 32] = ov[43 + i];
+    lm_mq.delete();
+    for (int i = 0; i < 8; i++) lm_mq.push_back({i == 7, 3'd4, dig[255 - 32 * i -: 32]});
+    lm_model();
+    vok = lm_e_ok && nimg_v < 16384 && ver >= 32'(arb);
+  endtask
 
   // ---------------- the model ----------------
   logic [31:0] ov [0:63];               // OTP words as read
@@ -154,7 +179,8 @@ module Root_of_Trust_sva (
   bit  m_imgdone, m_vok;
   logic [31:0] m_ver;
   // coverage
-  int  c_lc, c_tail = -1, c_cmd = -1;
+  int  c_lc, c_tail = -1, c_cmd = -1, c_pqerr = -1;
+  bit  v_pq_sig, v_pq_ok, v_pq_rej, v_pq_policy;
   bit  v_multi, v_ovf, v_roll, v_dig, v_ok_dev, v_ok_prod, v_gap, v_lat, v_lock, v_pend, v_busy, v_lcfail,
        v_esc_idle, v_esc_cmd, v_esc_img, v_esc_ver, v_esc_key, v_raw_test, v_test_dev, v_test_prod, v_dev_rma,
        v_prod_rma, v_scrap;
@@ -163,10 +189,11 @@ module Root_of_Trust_sva (
   wire rd_ack = otp_ack && !otp_we;
   wire pg_ack = otp_ack && otp_we;
   always @(posedge clk) begin
-    c_tail <= -1; c_cmd <= -1;
+    c_tail <= -1; c_cmd <= -1; c_pqerr <= -1;
     bad_prog <= 0; bad_done <= 0; bad_key <= 0; bad_boot <= 0; bad_init <= 0; bad_rd <= 0;
     if (!rst_n) begin
       nrd = 0; escd = 0; booted_ok = 0; c_act = 0; tfail = 0; pend = 0; nimg = 0; m_imgdone = 0; m_vok = 0;
+      m_pq = 0; pq_evald = 0; lm_sq.delete();
     end else begin
       if (esc && !escd) begin
         if (!cmd_busy) v_esc_idle <= 1;
@@ -179,17 +206,23 @@ module Root_of_Trust_sva (
       // OTP reads: the init reads, then the rest
       if (rd_ack) begin
         ov[otp_addr] = otp_rdata;
-        if (nrd < 3 && otp_addr != 6'(32 + nrd)) bad_init <= 1;
+        if (nrd < 4 && otp_addr != 6'(32 + nrd)) bad_init <= 1;
         nrd++;
         if (c_act) begin c_rds++; c_rv = otp_rdata; end
         // the last digest word of a boot: may the key be derived now?
-        if (!c_act && m_imgdone && otp_addr == 6'd15)
+        if (!c_act && m_imgdone && !m_pq && otp_addr == 6'd15)
           m_vok = {ov[8], ov[9], ov[10], ov[11], ov[12], ov[13], ov[14], ov[15]} == m_dig && nimg < 16384
                   && m_ver >= 32'(m_arb);
+        // post-quantum boot: the signature has been checked once the key derivation starts
+        if (!c_act && m_imgdone && m_pq && otp_addr < 6'd8 && !pq_evald) begin
+          pq_eval(m_dig, nimg, m_ver, m_arb, m_vok);
+          pq_evald = 1;
+        end
         // a UDS word is read for the key, or to verify the program of that word
         if (otp_addr < 6'd8 && !(m_vok && !c_act) && !(c_act && c_op == 2'd1 && c_progd && otp_addr == c_addr))
           bad_rd <= 1;
       end
+      if (nrd == 4 && rd_ack) m_pq = ov[35] != '0;
       if (nrd == 3 && rd_ack) begin
         m_lc = decode(ov[32], ov[33]);
         m_arb = '0;
@@ -275,9 +308,26 @@ module Root_of_Trust_sva (
           if (nimg >= 16384) v_ovf <= 1;
         end
       end
+      // signature words
+      if (sig_valid && sig_ready) begin
+        lm_sq.push_back(sig_data);
+        if (sig_ready && lm_sq.size() == 1) v_pq_sig <= 1;
+      end
       // boot result and key
       if (boot_done && !booted_ok && !escd) begin
         bit exp_ok;
+        if (m_pq && m_imgdone && !pq_evald) begin
+          pq_eval(m_dig, nimg, m_ver, m_arb, m_vok);
+          pq_evald = 1;
+        end
+        if ((m_lc == DEV || m_lc == PROD) && m_pq && m_imgdone) begin
+          if (pq_err != 3'(lm_e_code)) bad_boot <= 1;
+          if (lm_e_ok && m_vok) v_pq_ok <= 1;
+          else if (!lm_e_ok) begin
+            v_pq_rej <= 1;
+            c_pqerr <= lm_e_code;
+          end else v_pq_policy <= 1;
+        end else if (pq_err != 3'd0) bad_boot <= 1;
         exp_ok = m_lc == TEST || m_lc == RMA || (m_lc == DEV || m_lc == PROD) && m_vok;
         if (boot_ok != exp_ok || cpu_en != exp_ok) bad_boot <= 1;
         if (key_valid != ((m_lc == DEV || m_lc == PROD) && exp_ok)) bad_boot <= 1;
@@ -304,6 +354,9 @@ module Root_of_Trust_sva (
   `SVA_INV(a_boot_decision, !bad_boot)
   `SVA_INV(a_key, !bad_key)
   `SVA_IMP(a_image_only_when_verifying, img_ready, (m_lc == DEV || m_lc == PROD) && !boot_done && !escd_q)
+  `SVA_IMP(a_signature_only_after_image, sig_ready,
+           (m_lc == DEV || m_lc == PROD) && m_pq && m_imgdone && !boot_done && !escd_q)
+  `SVA_IMP(a_boot_policy, init_done, boot_pq == m_pq)
   `SVA_IMP(a_cpu_only_after_boot, cpu_en, boot_done && boot_ok)
   `SVA_IMP(a_key_only_after_verified_boot, key_valid, m_vok && (m_lc == DEV || m_lc == PROD))
   `SVA_IMP(a_escalation, escd_q, lc_state == ESC && !cpu_en && !dbg_en && !key_valid && key_out == '0 && !otp_req
@@ -312,7 +365,7 @@ module Root_of_Trust_sva (
   `SVA_IMP(a_idle_block_clear, init_done && !cmd_busy, blk == '0)
   `SVA_IMP(a_otp_req_hold, otp_req && !otp_ack && !esc, ##1 otp_req && $stable(otp_addr) && $stable(otp_we))
   `SVA_RST(a_reset, 1'b1, !otp_req && !cmd_done && !init_done && !boot_done && !cpu_en && !dbg_en && !key_valid
-                          && key_out == '0 && !alert && !img_ready)
+                          && key_out == '0 && !alert && !img_ready && !sig_ready && !boot_pq && pq_err == 3'd0)
 
   // ---------------- functional coverage ----------------
   // (the outcome flags are set by the model above, where the command and
@@ -345,9 +398,15 @@ module Root_of_Trust_sva (
       { bins read = {0}; bins read_uds = {1}; bins prog = {2}; bins prog_refused = {3}; bins prog_verify_fail = {4};
         bins transition = {5}; bins wrong_token = {6}; bins refused = {7}; bins trans_verify_fail = {8};
         bins reserved = {9}; }
+    // why a post-quantum boot refused the signature (LMS_Verify_top codes)
+    cp_pqerr: coverpoint c_pqerr iff (c_pqerr >= 0) { bins key = {1}; bins nspk = {2}; bins forged = {7}; }
   endgroup
   cg_rot u_cg_rot = new;
 
+  `FC(pq_signature_taken, v_pq_sig)
+  `FC(pq_boot_ok, v_pq_ok)
+  `FC(pq_signature_refused, v_pq_rej)
+  `FC(pq_rollback_or_length, v_pq_policy)
   `FC(multi_block_image, v_multi)
   `FC(image_too_long, v_ovf)
   `FC(rollback_refused, v_roll)

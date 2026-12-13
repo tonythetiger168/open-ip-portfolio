@@ -33,12 +33,13 @@ not a timing sign-off.
 | ML-DSA 1.0 | clean | 100% / 100% | 40 sampled: 35 killed, 5 equivalent (8 equivalent listed) | exhaustive arithmetic: pass (see below) | 135.6 kGE logic (3874 flip-flops) + 503 kbit RAM | 59 gate levels |
 | Ethernet RS-FEC 1.0 | clean | 100% / 100% | 40/40 killed (6 equivalent listed) | exhaustive arithmetic: pass (see below) | 366.9 kGE (3661 flip-flops) | 82 gate levels |
 | Ethernet PCS 1.0 | clean | 100% / 100% | 40/40 killed (3 equivalent listed) | exhaustive functions and gearboxes: pass (see below) | 63.4 kGE (2773 flip-flops) + 2 RS-FEC cores | 40 gate levels (82 in the RS-FEC) |
-| Root of Trust 1.0 | clean | 100% / 100% | 40/40 killed (1 equivalent listed) | bounded proof, 13 properties, depth 24 | 27.2 kGE (1783 flip-flops) | 74 gate levels |
-| SHA-3 1.0 | clean | 100% / 100% | 32/32 killed (every site; none equivalent) | bounded proof, 7 properties, depth 30, and k-induction (any depth) | 51.4 kGE (1620 flip-flops) | 20 gate levels |
+| Root of Trust 1.1 | clean | 100% / 100% | 24 sampled: 23 killed, 1 equivalent (2 equivalent listed) | bounded proof, 14 properties, depth 24 (LMS engine cut, see below) | 30.7 kGE (2274 flip-flops) + 1 LMS_Verify core | 74 gate levels (76 in the LMS_Verify) |
+| LMS / HSS verifier 1.0 | clean | 100% / 100% | 24 sampled: 23 killed, 1 equivalent (4 equivalent listed) | none (see below) | 68.1 kGE (4316 flip-flops) | 76 gate levels |
+| SHA-3 2.0 | clean | 100% / 100% | 32/32 killed (every site; none equivalent) | bounded proof, 7 properties, depth 30, and k-induction (any depth) | 51.9 kGE (1621 flip-flops) | 20 gate levels |
 | AES-GCM 1.0 | clean | 100% / 100% | 40/40 killed (6 equivalent listed) | bounded proof, 12 properties, depth 24 (reduced AES, see below) | 49.9 kGE (1619 flip-flops) | 56 gate levels |
 | TRNG 1.0 | clean | 100% / 100% | 40/40 killed, Icarus flow (13 equivalent listed) | bounded proof, 7 properties, depth 20 | 21.4 kGE (1431 flip-flops) | 74 gate levels |
 | PCIe / CXL IDE 1.0 | clean | 100% / 100% | 40 sampled: 37 killed, 3 equivalent (7 equivalent listed) | bounded proof, 9 properties (with the engines' 24), depth 10 | 124.9 kGE (8464 flip-flops) + 2 AES-GCM engines | 91 gate levels |
-| SPDM 1.0 | clean | 100% / 100% | 40 sampled: 37 killed, 3 equivalent (14 equivalent listed, mostly reset values that are set again before use; a first sample led to 2 new checker assertions) | bounded proof, 15 properties, depth 24 (engines cut, see below) | 72.4 kGE logic (5493 flip-flops) + 133 kbit RAM, plus 3 SHA-3 and 1 ML-DSA cores | 75 gate levels (59 in the ML-DSA) |
+| SPDM 2.0 | clean | 100% / 100% | not rerun on 2.0 (1.0: 40 sampled, 37 killed, 3 equivalent) | bounded proof, 20 properties, depth 24 (engines cut, see below) | 705.4 kGE logic (17549 flip-flops) + 137 kbit RAM, plus 3 SHA-3, 1 ML-DSA, 1 ML-KEM and 1 AES-GCM cores | 132 gate levels |
 
 Formal properties:
 
@@ -67,7 +68,7 @@ Formal properties:
   bi_en and reset are free: the host may send any beat stream, with or
   without credits. k-induction does not close within 4 steps, so the result
   is the bounded one.
-- **Root of Trust** (`formal/Root_of_Trust_props.svh`, 13 properties): the
+- **Root of Trust** (`formal/Root_of_Trust_props.svh`, 14 properties): the
   control state is legal; the device key is out only after a verified boot
   in DEV or PROD and is zero otherwise; the CPU runs in DEV and PROD only
   with the key, in TEST and RMA without, never in RAW, SCRAP or INVALID;
@@ -77,7 +78,10 @@ Formal properties:
   command; a command programs only a word open in the current state; the
   lifecycle and scrap words are programmed only by a transition, with a
   legal target and the right value, and never after three wrong tokens; an
-  image is taken only in DEV or PROD before the boot decision. The OTP
+  image is taken only in DEV or PROD before the boot decision; a
+  signature word is taken only in a post-quantum boot, after the image and
+  before the decision. The LMS_Verify engine is cut out under FORMAL: its
+  outputs are free, so the properties hold whatever it decides. The OTP
   data, commands, tokens, image words and the escalation input are all
   free: the OTP may return anything, and any command sequence is tried.
 - **TRNG** (`formal/TRNG_props.svh`, 7 properties, 8-sample window): shadow
@@ -92,31 +96,51 @@ Formal properties:
   (changing at any clock), en and ready are all free. A seed (512 samples)
   lies beyond the bound, so the output side is checked by the simulation
   checker, which recomputes every seed with its own SHA-256.
-- **SPDM** (`formal/SPDM_props.svh`, 15 properties, 2 measurement indices,
-  64-byte chain store). The three SHA-3 transcript engines and the ML-DSA
-  engine are cut: their outputs are free at every clock, so the result
-  holds whatever they answer, and the engines themselves are checked in
-  their own rows. The properties are:
-  - the control state and the response segment are legal;
+- **SPDM** (`formal/SPDM_props.svh`, 20 properties, 2 measurement indices,
+  64-byte chain store). These engines are cut, so their outputs are free
+  at every clock:
+  - the SHA-3 transcript engines and the session sponge;
+  - the key schedule;
+  - the record layer, with AES-GCM;
+  - ML-DSA and ML-KEM.
+
+  The result holds whatever they answer. The engines themselves are
+  checked in their own rows and in simulation. There is one assumption:
+  the record layer drops every secured record while there is no session,
+  and simulation checks that contract. The properties are:
+  - the control state, the response segment and the response kind are
+    legal;
   - a request byte is taken only when idle or receiving, and never while
     a response byte, a public-key word or a random word is offered;
+  - a secured response comes only out of the record layer;
   - the public key goes out only with a key;
   - random words are taken only for a nonce or signing randomness;
   - ML-DSA starts only to sign with a key, or for KeyGen;
-  - a signing sequence belongs to CHALLENGE_AUTH or a signed MEASUREMENTS,
-    with a key;
+  - ML-KEM Encaps runs only for KEY_EXCHANGE with a KEM negotiated, and
+    the encapsulation key streams only then;
+  - a signing sequence belongs to CHALLENGE_AUTH, a signed MEASUREMENTS
+    or KEY_EXCHANGE_RSP, with a key;
+  - an IDE key-port command comes only from a secured request in an
+    established session. The commands are one-hot, and the key is on
+    the port only with KEY_PROG;
+  - there is no session ID without a session, and a session exists only
+    on a 1.4 connection;
   - there is no key while KeyGen runs;
   - negotiated algorithms exist only once ALGORITHMS was sent;
-  - only the five ERROR codes (0x01, 0x04, 0x07, 0x0D, 0x41) are ever chosen;
-  - an ERROR pulse comes with a response;
-  - a request cut by clr is drained only while idle.
+  - only the design's ERROR codes are ever chosen, and an ERROR pulse
+    comes with a response;
+  - a request cut by clr is drained only while idle;
+  - a request being decoded holds at least one byte, unless it came
+    secured (an empty record is decoded to an error).
 
-  Requests of any length and content, commands, clr, random words and
-  back-pressure are all free. Depth 24 takes a short request through
-  decode into its response. k-induction does not close within 4 steps, so
-  the result is the bounded one. The message contents (transcripts and
-  signatures) are checked in simulation instead, against the reference
-  model and the checker's own SHA3-384.
+  Requests of any length and content, commands, clr, random words,
+  secured-message flags and back-pressure are all free. Depth 24 takes a
+  short request through decode into its response. k-induction does not
+  close within 4 steps, so the result is the bounded one. The message
+  contents (transcripts, signatures, keys and encrypted records) are
+  checked in simulation instead: against the reference model, which seals
+  every record with AES-GCM, and against the checker's own SHA3-384 and
+  HMAC.
 
 - **SHA-3** (`formal/SHA3_props.svh`, 7 properties): the control, return
   and mode registers are legal; the lane index stays inside the rate block
@@ -277,6 +301,36 @@ Changes made for this bar:
   Verify (`make -f Makefile.SPDM vec`). Icarus mis-evaluated a conditional
   expression in the ML-DSA op port connection (the engine finished at
   once with unknown outputs); the op is now a plain signal.
+- SPDM 2.0 adds SPDM 1.4 next to 1.2, for post-quantum session keys:
+  - KEY_EXCHANGE with ML-KEM-512, -768 or -1024 (an ML_KEM_top
+    Encaps; the requester's key streams in, so a request may be up to
+    2047 bytes), signed with ML-DSA;
+  - FINISH and END_SESSION;
+  - the HKDF-SHA3-384 key schedule;
+  - DSP0277 secured messages with AES-256-GCM;
+  - IDE_KM key programming for the PCIe / CXL IDE engine.
+
+  The 1.4 model is `scripts/spdm/spdm14_ref.py`, with its key schedule
+  and record layer taken from libspdm. The checker
+  (`tb/cov/SPDM_sva.sv`) has its own SHA-3 and HMAC, and shadows of the
+  ML-KEM and ML-DSA buffers. It predicts every plaintext response byte,
+  including KEY_EXCHANGE_RSP and its ResponderVerifyData. Secured records
+  are opaque to the checker: the testbench compares them byte for byte
+  with the reference model. The APB wrapper test found a test deadlock: a
+  KEY_EXCHANGE response starts before the signing randomness is taken,
+  so the test now gives random words while it reads the response.
+- CNSA 2.0 block upgrades (2.0 of each; the register maps gain fields, so
+  the ID major version changes):
+  - CSE 2.0 adds AES-192 and AES-256 (CTRL.key_len, KEY0..KEY7) to
+    AES-128, checked with the FIPS-197 appendix C and SP 800-38A vectors;
+  - Crypto (Security Engine) 2.0 adds SHA-384 and SHA-512, with HMAC, to
+    SHA-256 (CTRL.alg), and messages up to 128 bytes, checked with 45
+    FIPS 180-4 / RFC 4231 vectors and Python `hashlib` / `hmac`;
+  - SHA-3 2.0 adds cSHAKE128 and cSHAKE256 (SP 800-185; modes 6 and 7,
+    reserved modes now 8-15). KMAC, TupleHash and ParallelHash are cSHAKE
+    with input the host frames. The vectors come from a Python SP 800-185
+    model that `gen_vec.py` checks against `hashlib` and the NIST sample
+    values each time.
 - TRNG 1.0 is new: an SP 800-90B noise source with repetition count and
   adaptive proportion tests, a start-up test and SHA-256 conditioning, to
   seed the Root of Trust and a DRBG later. Mutation testing (Icarus flow:
@@ -286,6 +340,17 @@ Changes made for this bar:
   through reset, no test looked at the outputs during reset, and no test
   compared the raw samples with the ring oscillator inputs (the testbench
   now checks every one against the synchronized XOR three clocks earlier).
+- LMS / HSS verifier 1.0 is new (RFC 8554 / SP 800-208, post-quantum
+  firmware signatures, as CNSA 2.0 asks for firmware signing), and Root of
+  Trust 1.1 uses it for a post-quantum secure boot. The vectors come from
+  RFC 8554's two test cases, the pyhsslms reference implementation and an
+  independent Python model (scripts/lms/lms_model.py, cross-checked with
+  pyhsslms); the checker has its own SystemVerilog model. The APB wrapper
+  test found a bug the core test had missed: a bad public key after a
+  failure at a lower level reported the previous run's `err_lvl`; fixed,
+  and the core test now runs that order. No formal proof yet: its
+  properties would be about the hash chains, which a SAT solver does not
+  reach in a useful depth.
 - Root of Trust 1.0 is new. Mutation testing found a read-strobe register
   that only repeated `otp_req`: removed, the OTP handshake now uses
   `otp_req` / `otp_ack` directly. It also found two test gaps, now closed:
@@ -365,14 +430,23 @@ These need tools, data or documents this repository does not have:
   lanes, per-lane alignment-marker lock and deskew are not built yet. The
   marker period is a parameter (4096 pairs, the 400G value; tests use 3).
   200GBASE-R (8 lanes) needs its own marker table.
-- **SPDM.** SPDM 1.2 has no ML-DSA algorithm code. The key is offered
-  as an ExtAsym entry whose ID is a configuration register, so it is not
-  claimed to interoperate with other requesters until a later SPDM
-  version (or a vendor registry) defines one. Not built:
-  - slots 1 to 7, KEY_EXCHANGE / FINISH sessions and secured messages
-    (DSP0277), so IDE_KM runs on a session the host provides;
+- **SPDM.** SPDM 1.2 has no ML-DSA algorithm code. Under 1.2 the key is
+  offered as an ExtAsym entry whose ID is a configuration register, so
+  1.2 is not claimed to interoperate with other requesters. SPDM 1.4
+  uses the ML-DSA and ML-KEM code points (PQCAsymAlgo, KEMAlg). The 1.4
+  code points, the key schedule and the secured-message layout follow
+  DMTF libspdm. No interoperability run against libspdm / spdm-emu was
+  made, and there are no DMTF compliance vectors. Not built:
+  - slots 1 to 7;
+  - PSK_EXCHANGE, HEARTBEAT, KEY_UPDATE, mutual authentication
+    (encapsulated requests) and handshake in the clear;
+  - one session at a time;
   - chunking, RESPOND_IF_READY, SPDM 1.0, 1.1 and 1.3;
-  - opaque data and raw bit-stream measurements.
+  - raw bit-stream measurements.
+
+  IDE_KM covers QUERY, KEY_PROG, K_SET_GO and K_SET_STOP inside the
+  session. A KEY_PROG key goes out on a key port that drives the IDE
+  engine's key interface.
 
   The certificate chain is stored as given: no X.509 parsing, and the
   chain must carry the ML-DSA public key the host reads out. Requests are
@@ -390,6 +464,11 @@ These need tools, data or documents this repository does not have:
   partner's K-bit timing rules beyond the switch on a received K; the
   engines run 15 clocks per block, far from link rate; no side-channel or
   fault countermeasures. Formal covers one stream at depth 10.
+- **LMS / HSS verifier.** Verification only (signing stays off chip, as
+  SP 800-208 requires for stateful keys); SHAKE parameter sets (SP 800-208
+  types 15-24) are not supported; one SHA-256 core of 65 clocks a block, so
+  a W=8 level with n = 32 takes up to about 4.4 million clocks (265 chains
+  of up to 255 hashes), about half that on average.
 - **Root of Trust.** The OTP is a model, with no ECC; there is no
   entropy source, attestation signature (the key is for a crypto engine
   on the sideload port), glitch or clock monitor, or masking of the
@@ -406,7 +485,7 @@ These need tools, data or documents this repository does not have:
 - **Timing closure.** No foundry standard-cell library, no STA with
   constraints and corners. The deepest paths (Ethernet RS-FEC 82 levels in
   the Berlekamp-Massey step; CXL 82; PCIe 64 in the transmit scheduler; ML-KEM 53 in
-  the compress stage; ML-DSA 59; Root of Trust 74 in the SHA-256 round; AES-GCM 56; SPDM 75 in the request decoder; UCIe 44) would need pipelining for a GHz-class clock in a
+  the compress stage; ML-DSA 59; Root of Trust 74 in the SHA-256 round; LMS / HSS verifier 76 in the SHA-256 round and the byte feeder; AES-GCM 56; SPDM 75 in the request decoder; UCIe 44) would need pipelining for a GHz-class clock in a
   modern node.
 - **Memories.** The replay and receive buffers are flip-flop arrays (most of
   the flip-flops counted above); a product would use SRAM macros, with BIST.

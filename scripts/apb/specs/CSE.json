@@ -1,7 +1,7 @@
 {
-  "title": "Crypto & Security Engine: AES-128 (FIPS-197) ECB encrypt and decrypt, key written as four words, one round per clock",
+  "title": "Crypto & Security Engine: AES-128 / AES-192 / AES-256 (FIPS-197) ECB encrypt and decrypt, key written as up to eight words, one round per clock",
   "code": "0x4345",
-  "version": "2.0",
+  "version": "3.0",
   "tb_clk_ns": 10,
   "regs": [
     {
@@ -11,10 +11,14 @@
       "waddr": "key_widx",
       "wdata": "key",
       "words": [
-        {"name": "KEY0", "w": 0, "desc": "key bits [127:96] (write only; reset 0); a write while busy is refused (PROTOCOL)"},
-        {"name": "KEY1", "w": 1, "desc": "key bits [95:64] (write only; reset 0)"},
-        {"name": "KEY2", "w": 2, "desc": "key bits [63:32] (write only; reset 0)"},
-        {"name": "KEY3", "w": 3, "desc": "key bits [31:0] (write only; reset 0)"}
+        {"name": "KEY0", "w": 0, "desc": "key bits [255:224] (write only; reset 0): the first key word for every key length; a write while busy is refused (PROTOCOL)"},
+        {"name": "KEY1", "w": 1, "desc": "key bits [223:192] (write only; reset 0)"},
+        {"name": "KEY2", "w": 2, "desc": "key bits [191:160] (write only; reset 0)"},
+        {"name": "KEY3", "w": 3, "desc": "key bits [159:128] (write only; reset 0): the last word of an AES-128 key"},
+        {"name": "KEY4", "w": 4, "desc": "key bits [127:96] (write only; reset 0)"},
+        {"name": "KEY5", "w": 5, "desc": "key bits [95:64] (write only; reset 0): the last word of an AES-192 key"},
+        {"name": "KEY6", "w": 6, "desc": "key bits [63:32] (write only; reset 0)"},
+        {"name": "KEY7", "w": 7, "desc": "key bits [31:0] (write only; reset 0): the last word of an AES-256 key"}
       ]
     },
     {
@@ -30,7 +34,8 @@
       "kind": "rw",
       "desc": "Operation",
       "fields": [
-        {"port": "enc_dec", "reset": "1", "desc": "1: encrypt, 0: decrypt; taken by START"}
+        {"port": "enc_dec", "reset": "1", "desc": "1: encrypt, 0: decrypt; taken by START"},
+        {"port": "key_len", "reset": "0", "desc": "key length taken by START: 0 AES-128 (KEY0-3), 1 AES-192 (KEY0-5), 2 AES-256 (KEY0-7); 3 is reserved (START refused, PROTOCOL)"}
       ]
     },
     {
@@ -38,7 +43,7 @@
       "kind": "cmd",
       "desc": "Commands",
       "fields": [
-        {"port": "start", "desc": "write 1: run one block with the current key, DIN and CTRL (21 clocks); refused while busy (PROTOCOL)"}
+        {"port": "start", "desc": "write 1: run one block with the current key, DIN and CTRL (21, 25 or 28 clocks for AES-128, -192, -256); refused while busy or with key_len 3 (PROTOCOL)"}
       ]
     },
     {
@@ -60,10 +65,10 @@
   ],
   "irqs": [
     {"name": "DONE", "port": "done", "desc": "an operation finished; DOUT holds the result"},
-    {"name": "PROTOCOL", "port": "irq", "desc": "START or a KEY write while busy (refused)"}
+    {"name": "PROTOCOL", "port": "irq", "desc": "START or a KEY write while busy, or START with key_len 3 (refused)"}
   ],
   "notes": [
-    "Wide values are little-endian across words: DIN0 and DOUT0 hold bits [31:0], DIN3 and DOUT3 bits [127:96]. The key is the other way round: KEY0 holds bits [127:96], as the core takes it.",
+    "Wide values are little-endian across words: DIN0 and DOUT0 hold bits [31:0], DIN3 and DOUT3 bits [127:96]. The key is the other way round: KEY0 holds the first (most significant) key word, as FIPS-197 lists it, for every key length.",
     "The key words are write only (the core keeps no read path to them) and take whole words: a KEY write with PSTRB != 4'hF gets PSLVERR and is dropped."
   ]
 }

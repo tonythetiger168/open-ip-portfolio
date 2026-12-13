@@ -1,0 +1,6 @@
+TOGGLE CSE_top\.(nk|ki)\[0\]: # constant 0: Nk is 4, 6 or 8 and the key word index starts at Nk and steps by 4
+TOGGLE CSE_top\.nr\[0\]: # constant 0: Nr is 10, 12 or 14
+TOGGLE CSE_top\.nr\[3\]:1->0 # constant 1 after reset (Nr is 10, 12 or 14, reset value 10)
+TOGGLE CSE_top\.(ph|nph\[[0-4]\])\[(0|3)\]: # i mod Nk for even i is 0, 2, 4 or 6: bit 0 and bit 3 are always 0
+TOGGLE CSE_top\.kend\[(0|1)\]: # constant 0: 4 (Nr + 1) is 44, 52 or 60
+TOGGLE CSE_top\.kend\[(2|5)\]:1->0 # constant 1: 4 (Nr + 1) is 44, 52 or 60

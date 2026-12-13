@@ -1,13 +1,13 @@
-# SHA-3 / SHAKE hash engine (FIPS 202): SHA3-224, SHA3-256, SHA3-384, SHA3-512, SHAKE128 and SHAKE256 on one Keccak-f[1600] core at one round per clock, 64-bit message and digest streams
+# SHA-3 / SHAKE / cSHAKE hash engine (FIPS 202, SP 800-185): SHA3-224, SHA3-256, SHA3-384, SHA3-512, SHAKE128, SHAKE256 and the SP 800-185 cSHAKE128 / cSHAKE256 (for KMAC) on one Keccak-f[1600] core at one round per clock, 64-bit message and digest streams
 
-Protocol IP `SHA3`, version 1.0. Apache-2.0.
+Protocol IP `SHA3`, version 2.0. Apache-2.0.
 
 | Item | Value |
 |---|---|
 | Core | `SHA3_top` (`rtl/SHA3_top.sv`) |
 | Register interface | APB4 slave `SHA3_apb`, 32-bit data, 12-bit byte address, zero wait states |
 | Clock, reset | PCLK (rising edge), PRESETN (active low, asynchronous) |
-| ID register | 0x53330100 (code 0x5333, version 1.0) |
+| ID register | 0x53330200 (code 0x5333, version 2.0) |
 | Registers | 14 words, 0x000 to 0x034 |
 | Interrupts | 5 sources into one level-high `irq` |
 | Data streams | MSG (to the core), DIGEST (from the core) |
@@ -15,13 +15,20 @@ Protocol IP `SHA3`, version 1.0. Apache-2.0.
 
 ## Overview
 
-SHA3_top v1.0: SHA-3 / SHAKE hash engine (FIPS 202): SHA3-224, SHA3-256, SHA3-384, SHA3-512, SHAKE128 and SHAKE256 on one Keccak-f[1600] core
+SHA3_top v2.0: SHA-3 / SHAKE / cSHAKE hash engine (FIPS 202, SP 800-185): SHA3-224, SHA3-256, SHA3-384, SHA3-512, SHAKE128, SHAKE256, cSHAKE128 and cSHAKE256 on one Keccak-f[1600] core
 
 - start with mode (0 SHA3-224, 1 SHA3-256, 2 SHA3-384, 3 SHA3-512,
-4 SHAKE128, 5 SHAKE256) clears the state and opens a message; it is
-taken in any state, so it also abandons a message or an output stream.
-A reserved mode (6, 7) pulses err, clears the state and leaves the core
-idle (the way to wipe a SHAKE state without starting a new message).
+4 SHAKE128, 5 SHAKE256, 6 cSHAKE128, 7 cSHAKE256) clears the state and
+opens a message; it is taken in any state, so it also abandons a
+message or an output stream. A reserved mode (8..15) pulses err, clears
+the state and leaves the core idle (the way to wipe a SHAKE state
+without starting a new message).
+- cSHAKE (SP 800-185): the host sends bytepad(encode_string(N) ||
+encode_string(S), rate) and then X as one message; the core applies the
+cSHAKE domain bits (00). KMAC128 / KMAC256 are cSHAKE with N = "KMAC"
+and X = bytepad(encode_string(K), rate) || message || right_encode(L);
+TupleHash and ParallelHash are cSHAKE with their own framing. (cSHAKE
+with N and S both empty is SHAKE: use mode 4 / 5.)
 - Message in: in_valid / in_ready, one 64-bit word (one Keccak lane) per
 handshake, little-endian (byte 0 of the message is in_data[7:0]).
 in_bytes (0..8) gives the valid bytes of the word, from byte 0 up; only
@@ -29,31 +36,31 @@ the in_last word may be short (in_bytes 0 is an empty last word, as
 for an empty message). A short word without in_last, or in_bytes > 8,
 is dropped with an err pulse. Bytes above in_bytes are ignored.
 - Absorbing takes one clock per word; a full rate block (r / 8 words:
-18, 17, 13, 9, 21, 17 for the six modes) is then permuted in 24
-clocks (one round per clock) with in_ready low. After in_last the
-padding (domain bits 01 for SHA3, 1111 for SHAKE, then pad10*1) is
-applied and the last block permuted.
+18, 17, 13, 9, 21, 17, 21, 17 for the eight modes) is then permuted in
+24 clocks (one round per clock) with in_ready low. After in_last the
+padding (domain bits 01 for SHA3, 1111 for SHAKE, 00 for cSHAKE, then
+pad10*1) is applied and the last block permuted.
 - Digest out: out_valid / out_ready, one 64-bit word per handshake,
 little-endian. SHA3-d gives ceil(d / 64) words with out_last on the
 last (for SHA3-224 its upper 32 bits are zero) and then pulses done;
-SHAKE gives an endless stream (a permutation after every r / 8 words,
-out_valid low meanwhile) until the next start.
+SHAKE and cSHAKE give an endless stream (a permutation after every
+r / 8 words, out_valid low meanwhile) until the next start.
 - The state is cleared when a digest has been read, on every start and
 on reset; busy is high from start to done.
-Not implemented: cSHAKE / KMAC / TupleHash (SP 800-185) framing, which
-the host can build on SHAKE by prefixing the encoded strings; more than
-one round per clock; masking against power analysis.
+Not implemented: the SP 800-185 encodings in hardware (the host builds
+the prefix and KMAC's framing); more than one round per clock; masking
+against power analysis.
 
 Features:
 
-- All six FIPS 202 functions on one Keccak-f[1600] permutation at one round per clock (24 clocks a block).
+- All six FIPS 202 functions plus cSHAKE128 / cSHAKE256 (SP 800-185) on one Keccak-f[1600] permutation at one round per clock (24 clocks a block).
 - 64-bit lane-wide message and digest streams with valid / ready; one clock per message word, so a rate block of SHA3-256 (17 words) takes 17 + 24 clocks: about 3.3 bytes per clock.
 - Messages of any length in bytes: the last word carries 0..8 valid bytes; padding (domain bits and pad10*1) is done in hardware, including the case where it needs a block of its own.
-- SHAKE128 / SHAKE256 give an endless output stream (any output length), permuting again after every rate block.
+- SHAKE and cSHAKE give an endless output stream (any output length), permuting again after every rate block.
 - The 1600-bit state is cleared after a digest has been read, on every start and on reset; a start with a reserved mode wipes a SHAKE state without opening a message.
 
 SHA3-224 gives four DIGEST words; the upper 32 bits of the fourth are zero.
-cSHAKE, KMAC and TupleHash (SP 800-185) are SHAKE with an encoded prefix: the host can build them by streaming the encoded strings first (cSHAKE also changes the domain bits, which this core does not offer).
+cSHAKE takes its prefix bytepad(encode_string(N) || encode_string(S), rate) as the first message words; the core supplies the cSHAKE domain bits (00). KMAC, TupleHash and ParallelHash are cSHAKE with framed input (KMAC: N = "KMAC", then bytepad(encode_string(K), rate) || X || right_encode(L)), built by the host.
 Not implemented: more than one round per clock; masking against power analysis.
 
 ## Files
@@ -99,7 +106,7 @@ Pins of `SHA3_apb`. Widths of the pass-through pins are at the default parameter
 | `clk` | input | 1 | PCLK |
 | `rst_n` | input | 1 | PRESETN |
 | `start` | input | 1 | CMD |
-| `mode` | input | 3 | CTRL[2:0] |
+| `mode` | input | 4 | CTRL[3:0] |
 | `in_valid` | input | 1 | MSG commit / FLAGS |
 | `in_data` | input | 64 | MSG0[31:0], MSG1[31:0] |
 | `in_bytes` | input | 4 | MSG2[3:0] |
@@ -121,7 +128,7 @@ Pins of `SHA3_apb`. Widths of the pass-through pins are at the default parameter
 
 | Offset | Name | Access | Reset | Description |
 |---|---|---|---|---|
-| 0x000 | ID | RO | 0x53330100 | IP identification: code, major and minor version |
+| 0x000 | ID | RO | 0x53330200 | IP identification: code, major and minor version |
 | 0x004 | IRQ_STATUS | W1C | 0x00000000 | Sticky interrupt bits, write 1 to clear |
 | 0x008 | IRQ_ENABLE | RW | 0x00000000 | Interrupt enables; irq = \|(IRQ_STATUS & IRQ_ENABLE) |
 | 0x00C | FLAGS | RO | 0x00000000 | Stream holding-register state |
@@ -143,13 +150,13 @@ Unlisted bits read 0 and ignore writes. Reset "core": the register reads the cor
 | Register | Bits | Field | Access | Reset | Description |
 |---|---|---|---|---|---|
 | ID | 31:16 | CODE | RO | 0x5333 | IP code |
-| ID | 15:8 | MAJOR | RO | 0x01 | major version |
+| ID | 15:8 | MAJOR | RO | 0x02 | major version |
 | ID | 7:0 | MINOR | RO | 0x00 | minor version |
 | IRQ_STATUS | 4:0 | one bit per interrupt | W1C | 0x0 | see Interrupts |
 | IRQ_ENABLE | 4:0 | one bit per interrupt | RW | 0x0 | 1 enables the IRQ_STATUS bit onto `irq` |
 | FLAGS | 1:0 | one bit per stream flag | RO | 0x0 | see FLAGS |
 | SCRATCH | 31:0 | SCRATCH | RW | 0x00000000 | free for software |
-| CTRL | 2:0 | `mode` | RW | 0x1 | 0 SHA3-224, 1 SHA3-256, 2 SHA3-384, 3 SHA3-512, 4 SHAKE128, 5 SHAKE256 (6 and 7 are refused with ERR and wipe the state) |
+| CTRL | 3:0 | `mode` | RW | 0x1 | 0 SHA3-224, 1 SHA3-256, 2 SHA3-384, 3 SHA3-512, 4 SHAKE128, 5 SHAKE256, 6 cSHAKE128, 7 cSHAKE256 (8 to 15 are refused with ERR and wipe the state) |
 | CMD | 0 | `start` | WO (pulse) | 0x0 | clear the state and open a message in CTRL.mode (abandons a running message or output stream) |
 | MSG0 | 31:0 | `in_data[31:0]` | RW | 0x0 | message bytes, byte 0 in bits 7:0 |
 | MSG1 | 31:0 | `in_data[63:32]` | RW | 0x0 | message bytes, byte 0 in bits 7:0 |
@@ -186,7 +193,7 @@ A bit is set while its source is active, stays set until written with 1, and a s
 
 ## Programming sequence
 
-1. Release PRESETN. Read ID (0x000) and check it is 0x53330100.
+1. Release PRESETN. Read ID (0x000) and check it is 0x53330200.
 2. Write 0x1F to IRQ_STATUS (0x004) to clear any stale bits.
 3. Configure the core: write CTRL (0x014). Reset values are in the register map; PSTRB selects the bytes written.
 4. Write IRQ_ENABLE (0x008) with the interrupts to use (bit order as in the Interrupts table; 0x1F enables all).
@@ -200,7 +207,7 @@ IP-specific use:
 
 1. CTRL.mode = function, CMD.start = 1.
 2. For each message word: wait for FLAGS.MSG_FULL = 0, write MSG0, MSG1, then MSG2 = bytes | last << 4 (bytes = 8 except in the last word; an empty message is one word with bytes 0 and last).
-3. Read the output: wait for FLAGS.DIGEST_AVAIL, read DIGEST0, DIGEST1, DIGEST2 (DIGEST2 pops the word); for SHA3, IRQ_STATUS.DONE follows the word with last set. For SHAKE read as many words as needed, then start the next message (or CMD.start with a reserved mode to wipe the state).
+3. Read the output: wait for FLAGS.DIGEST_AVAIL, read DIGEST0, DIGEST1, DIGEST2 (DIGEST2 pops the word); for SHA3, IRQ_STATUS.DONE follows the word with last set. For SHAKE and cSHAKE read as many words as needed, then start the next message (or CMD.start with a reserved mode to wipe the state).
 
 ## Running and verifying
 
@@ -244,8 +251,8 @@ Five-metric coverage with Verilator 5.052 (`scripts/cov/run_cov.sh`); see [COVER
 
 | Scope | Test | Line | Toggle | FSM | SVA | Functional |
 |---|---|---|---|---|---|---|
-| core `rtl/SHA3_top.sv` | pass | 66/66 | 6882/6882 (+10 excl.) | 19/19 | 11/11 | 87/87 |
-| wrapper `rtl/SHA3_apb.sv` | pass | 44/44 | 1006/1006 | n/a | 15/15 | 66/66 |
+| core `rtl/SHA3_top.sv` | pass | 65/65 | 6886/6886 (+11 excl.) | 21/21 | 11/11 | 109/109 |
+| wrapper `rtl/SHA3_apb.sv` | pass | 44/44 | 1010/1010 | n/a | 15/15 | 66/66 |
 
-Core: tb/SHA3_tb.sv runs 214 cases from scripts/sha3/gen_vec.py (Python hashlib: every message length class around the rate of each function, both encodings of a message that fills its last word, SHAKE streams over several blocks) three times with different input gaps and output back-pressure, junk above the valid bytes, refused words in the middle of a message, start in every state, reserved modes and resets in the middle of a hash.
-The core checker has its own Keccak-f[1600] built from FIPS 202 (round constants from the rc(t) LFSR, rho offsets from the (x, y) walk) and predicts every output word, the ready / valid timing, busy, done and err on every clock, and that the state is clear whenever the core is idle.
+Core: tb/SHA3_tb.sv runs 272 cases from scripts/sha3/gen_vec.py (Python hashlib: every message length class around the rate of each function, both encodings of a message that fills its last word, SHAKE streams over several blocks; cSHAKE and KMAC from its own SP 800-185 model, which is checked against hashlib and the NIST SP 800-185 sample values) three times with different input gaps and output back-pressure, junk above the valid bytes, refused words in the middle of a message, start in every state, reserved modes and resets in the middle of a hash.
+The core checker has its own Keccak-f[1600] built from FIPS 202 and the domain bits of every mode (round constants from the rc(t) LFSR, rho offsets from the (x, y) walk) and predicts every output word, the ready / valid timing, busy, done and err on every clock, and that the state is clear whenever the core is idle.

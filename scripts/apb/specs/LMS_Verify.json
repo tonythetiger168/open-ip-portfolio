@@ -1,0 +1,111 @@
+{
+  "title": "Post-quantum hash-based signature verifier: LMS and HSS (RFC 8554, NIST SP 800-208) with SHA-256 and SHA-256/192, all LMS heights and LM-OTS widths, HSS up to 8 levels, streaming without a signature buffer",
+  "code": "0x4C4D",
+  "version": "1.0",
+  "tb_clk_ns": 10,
+  "tb_timeout": "200ms",
+  "regs": [
+    {
+      "name": "PK_LEVELS",
+      "kind": "rw",
+      "desc": "HSS public key: number of levels",
+      "fields": [
+        {"port": "pk_L", "reset": "1", "desc": "L, 1..8 (1 is a plain LMS key in HSS form)"}
+      ]
+    },
+    {
+      "name": "PK_LMS",
+      "kind": "rw",
+      "desc": "HSS public key: LMS type of the top tree",
+      "fields": [
+        {"port": "pk_lms", "reset": "0x5", "desc": "0x05..0x09 SHA-256 n = 32, h = 5..25; 0x0A..0x0E SHA-256/192 n = 24, h = 5..25"}
+      ]
+    },
+    {
+      "name": "PK_OTS",
+      "kind": "rw",
+      "desc": "HSS public key: LM-OTS type of the top tree",
+      "fields": [
+        {"port": "pk_ots", "reset": "0x4", "desc": "0x01..0x04 SHA-256 n = 32, w = 1, 2, 4, 8; 0x05..0x08 SHA-256/192 n = 24"}
+      ]
+    },
+    {
+      "name": "PK_I",
+      "kind": "rw",
+      "desc": "HSS public key: tree identifier I (16 bytes); PK_I3 holds bytes 0..3 (byte 0 in bits 31:24), PK_I0 bytes 12..15",
+      "fields": [
+        {"port": "pk_I", "reset": "0", "desc": "identifier I"}
+      ]
+    },
+    {
+      "name": "PK_T",
+      "kind": "rw",
+      "desc": "HSS public key: root T[1]; PK_T7 holds bytes 0..3 (byte 0 in bits 31:24); for n = 24 PK_T1 and PK_T0 are ignored",
+      "fields": [
+        {"port": "pk_T", "reset": "0", "desc": "root"}
+      ]
+    },
+    {
+      "name": "CMD",
+      "kind": "cmd",
+      "desc": "Commands (write 1)",
+      "fields": [
+        {"port": "start", "desc": "start a verification with the PK_* registers (taken when idle)"},
+        {"port": "clr", "desc": "abort and clear every register of the core"}
+      ]
+    },
+    {
+      "name": "SIG",
+      "kind": "stream_in",
+      "data": "s_data",
+      "valid": "s_valid",
+      "ready": "s_ready",
+      "desc": "Signature word (byte 0 of a field in bits 31:24), in the reordered stream format: Nspk, then per level q, LM-OTS type, C, [next public key], y[], LMS type, path[]"
+    },
+    {
+      "name": "MSG",
+      "kind": "stream_in",
+      "data": ["m_data", "m_nb", "m_last"],
+      "valid": "m_valid",
+      "ready": "m_ready",
+      "desc": "Message word: MSG0 = 4 bytes (byte 0 in bits 31:24), then MSG1 = {last, nb}, which commits it",
+      "fdesc": {"m_data": "message bytes, byte 0 in bits 31:24", "m_nb": "valid bytes of the last word, 0..4 (0 only for an empty message)", "m_last": "last word of the message"}
+    },
+    {
+      "name": "STATUS",
+      "kind": "ro",
+      "desc": "Result of the last verification",
+      "fields": [
+        {"port": "busy", "desc": "a verification is running"},
+        {"port": "ok", "desc": "the last verification accepted the signature"},
+        {"port": "err_code", "desc": "0 valid, 1 bad public key, 2 Nspk != L - 1, 3 LM-OTS type differs, 4 LMS type differs, 5 q >= 2^h, 6 bad signed public key, 7 root mismatch"},
+        {"port": "err_lvl", "desc": "HSS level that failed (or the last level when valid)"}
+      ]
+    }
+  ],
+  "irqs": [
+    {"name": "DONE", "port": "done", "desc": "a verification ended (STATUS.ok and err_code hold the result)"}
+  ],
+  "features": [
+    "LMS and HSS signature verification (RFC 8554, NIST SP 800-208): the hash-based signatures that CNSA 2.0 requires for firmware and software signing; their security rests only on SHA-256, so a quantum computer does not break them.",
+    "All SP 800-208 SHA-256 parameter sets: SHA-256 (n = 32) and SHA-256/192 (n = 24), LMS heights 5, 10, 15, 20 and 25, LM-OTS Winternitz widths 1, 2, 4 and 8; HSS with 1 to 8 levels, each level with its own types (taken from the signed public key).",
+    "Streaming: the signature and the message go through once and nothing is buffered, so a 1 .. 2^24 byte message and any signature size fit in about 4.4 k flip-flops.",
+    "One SHA-256 unit at one round per clock, shared between the Winternitz chains (each a single block built in one clock) and a byte-serial hash for the message, the OTS public key and the tree nodes, which fills its next block while the unit runs.",
+    "Fails closed at the first bad field with an error code and the level: wrong types, leaf index out of range, bad signed public key, root mismatch."
+  ],
+  "notes": [
+    "Stream order: RFC 8554 puts the signed message after the signature; this core needs it right after C. scripts/lms/lms_model.py to_stream reorders a standard HSS signature (Nspk, then per level q, LM-OTS type, C, the next level's public key for every level but the last, y[0..p-1], LMS type, path[0..h-1]); the last level's message goes to MSG.",
+    "Verification time is dominated by the Winternitz chains: about p * (2^w - 1) / 2 SHA-256 blocks of 65 clocks per level, e.g. 282 k clocks for SHA-256 w = 8 and 33 k for w = 4; the message costs about one clock per byte.",
+    "Verification uses only public data, so it needs no side-channel protection. Signing (stateful: a one-time key must never be reused) belongs in an HSM or the signing server, not in this IP.",
+    "Not implemented: the SHAKE256 parameter sets of SP 800-208 and XMSS / XMSS^MT."
+  ],
+  "sequence": [
+    "Write PK_LEVELS, PK_LMS, PK_OTS, PK_I0..3 and PK_T0..7 (e.g. from OTP), then CMD.start = 1.",
+    "Write the signature stream to SIG (wait for FLAGS.SIG_FULL = 0 before each word) and the message to MSG (MSG0 then MSG1 = nb | last << 3; wait for FLAGS.MSG_FULL = 0). The core asks for MSG after C of the last level.",
+    "Wait for IRQ_STATUS.DONE; STATUS.ok = 1 is a valid signature, otherwise err_code and err_lvl say what failed. After a failure the core takes no more words: CMD.clr empties nothing in the wrapper, so stop writing."
+  ],
+  "verification": [
+    "Core: tb/LMS_Verify_tb.sv runs every record of tb/LMS_Verify_vec.hex from scripts/lms/gen_vec.py: the two RFC 8554 test cases, real HSS signatures from pyhsslms, synthetic valid signatures for all 10 LMS and 8 LM-OTS types, message lengths 0..200, leaf indexes 0 and 2^h - 1, HSS with 3 and 8 levels and mixed n, and a rejection for every error code and every corrupted field, with random gaps on both streams; then clr in every phase and a reset mid-run.",
+    "The Python model scripts/lms/lms_model.py is written from RFC 8554 and agrees with pyhsslms on real and corrupted signatures (scripts/lms/check_pyhsslms.py)."
+  ]
+}

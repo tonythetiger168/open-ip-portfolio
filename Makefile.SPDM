@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDM Open IP -- sim & synthesis entry points
 S      := SPDM
-DEPS   := rtl/SHA3_top.sv rtl/ML_DSA_top.sv
-# the SHA-3 and ML-DSA engines are IPs of their own, closed by their own coverage runs
-COVLIB := rtl/SHA3_top.sv rtl/ML_DSA_top.sv
+DEPS   := rtl/SHA3_top.sv rtl/ML_DSA_top.sv rtl/ML_KEM_top.sv rtl/AES_GCM_top.sv
+# the SHA-3, ML-DSA, ML-KEM and AES-GCM engines are IPs of their own, closed by their own coverage runs
+COVLIB := rtl/SHA3_top.sv rtl/ML_DSA_top.sv rtl/ML_KEM_top.sv rtl/AES_GCM_top.sv
 SIM    ?= iverilog
 VFLAGS := -g2012 -Wall
 SYN    ?= yosys

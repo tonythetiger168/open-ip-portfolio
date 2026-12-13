@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SHA3_tb: self-checking testbench. Cases from scripts/sha3/gen_vec.py
-// (digests and SHAKE streams from Python's hashlib) are streamed in with
+// (digests and SHAKE streams from Python's hashlib, cSHAKE and KMAC from
+// its SP 800-185 model) are streamed in with
 // random gaps, random junk above in_bytes, both encodings of a message that
 // fills its last word (a full last word, or a full word then an empty last
 // word) and random output back-pressure. Then the error and abort cases:
@@ -11,7 +12,7 @@ module SHA3_tb;
   logic        clk = 1'b0, rst_n = 1'b0;
   always #5 clk = ~clk;
   logic        start;
-  logic [2:0]  mode;
+  logic [3:0]  mode;
   logic        in_valid, in_last, in_ready;
   logic [63:0] in_data;
   logic [3:0]  in_bytes;
@@ -21,7 +22,7 @@ module SHA3_tb;
 
   SHA3_top u_dut (.*);
 
-  localparam int NV = 8192;
+  localparam int NV = 16384;
   logic [63:0] vec [0:NV-1];
   int errors = 0, ncase = 0, nerr = 0, ndone = 0;
   always @(negedge clk) begin           // pulses are counted half a clock after they rise
@@ -36,9 +37,9 @@ module SHA3_tb;
   task automatic idle_bus;
     in_valid = 1'b0; in_last = 1'b0; in_bytes = 4'd8; in_data = $urandom; out_ready = 1'b0; start = 1'b0;
   endtask
-  task automatic do_start(input logic [2:0] m);
+  task automatic do_start(input logic [3:0] m);
     @(negedge clk); start = 1'b1; mode = m;
-    @(negedge clk); start = 1'b0; mode = 3'($urandom);
+    @(negedge clk); start = 1'b0; mode = 4'($urandom);
   endtask
   // one message word; junk above nb
   task automatic put(input logic [63:0] w, input int nb, input bit last);
@@ -67,9 +68,9 @@ module SHA3_tb;
   // run the case at vec[p]; returns the index after it
   int p;
   task automatic run_case(input bit bad_word, input bit abort_xof);
-    logic [2:0] m;
+    logic [3:0] m;
     int nb, ow, nw, d0;
-    m  = vec[p][58:56];
+    m  = vec[p][59:56];
     ow = int'(vec[p][55:40]);
     nb = int'(vec[p][31:0]);
     nw = (nb + 7) / 8;
@@ -96,8 +97,8 @@ module SHA3_tb;
     end
     if (nw == 0) put({$urandom, $urandom}, 0, 1'b1);
     for (int i = 0; i < ow; i++)
-      get(vec[p + 1 + nw + i], (m < 3'd4) && (i == ow - 1), $sformatf("case %0d mode %0d len %0d word %0d", ncase, m, nb, i));
-    if (m < 3'd4) begin
+      get(vec[p + 1 + nw + i], (m < 4'd4) && (i == ow - 1), $sformatf("case %0d mode %0d len %0d word %0d", ncase, m, nb, i));
+    if (m < 4'd4) begin
       @(negedge clk); #1;
       if (ndone != d0 + 1) fail("no done pulse after the digest");
       if (busy) fail("busy after the digest");
@@ -105,7 +106,7 @@ module SHA3_tb;
     end else begin
       repeat ($urandom_range(0, 30)) @(negedge clk);
       if (abort_xof) begin
-        do_start(3'd6 + 3'($urandom_range(0, 1)));
+        do_start(4'd8 + 4'($urandom_range(0, 7)));
         if (busy || u_dut.ks !== '0) fail("reserved mode did not wipe the SHAKE state");
       end
     end
@@ -142,7 +143,7 @@ module SHA3_tb;
         q--;
       end
       if (vec[p][63:56] == 8'hFF) p = 0;
-      do_start(3'($urandom_range(0, 5)));
+      do_start(4'($urandom_range(0, 7)));
       repeat ($urandom_range(0, 25)) put({$urandom, $urandom}, 8, 1'b0);   // up to a full block or two
       if ($urandom_range(0, 1)) put({$urandom, $urandom}, $urandom_range(0, 8), 1'b1);
       repeat ($urandom_range(0, 30)) @(negedge clk);
@@ -152,8 +153,8 @@ module SHA3_tb;
       run_case(1'b0, 1'b0);             // the new start abandons whatever was running
     end
     // ---- start while a full block is being permuted ----
-    for (int k = 0; k < 4; k++) begin
-      do_start(3'd3);                   // SHA3-512: 9 words a block
+    for (int k = 0; k < 8; k++) begin
+      do_start(4'd3);                   // SHA3-512: 9 words a block
       repeat (9) put({$urandom, $urandom}, 8, 1'b0);
       repeat ($urandom_range(0, 20)) @(negedge clk);
       if (in_ready) fail("in_ready during the permutation");
@@ -161,10 +162,10 @@ module SHA3_tb;
       run_case(1'b0, 1'b0);
     end
     // ---- reserved modes from idle ----
-    for (int k = 0; k < 4; k++) begin
+    for (int k = 0; k < 8; k++) begin
       int e0;
       e0 = nerr;
-      do_start(3'd6 + 3'(k % 2));
+      do_start(4'd8 + 4'(k));
       @(negedge clk); #1;
       if (nerr != e0 + 1 || busy) fail("reserved mode: no err or busy");
     end
@@ -174,7 +175,7 @@ module SHA3_tb;
     #1 in_valid = 1'b0;
     // ---- reset in the middle of a hash, then a clean hash ----
     for (int k = 0; k < 6; k++) begin
-      do_start(3'($urandom_range(0, 5)));
+      do_start(4'($urandom_range(0, 7)));
       repeat ($urandom_range(1, 25)) put({$urandom, $urandom}, 8, 1'b0);
       repeat ($urandom_range(0, 20)) @(negedge clk);
       rst_n = 1'b0; @(negedge clk);

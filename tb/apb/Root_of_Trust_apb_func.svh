@@ -9,7 +9,13 @@
 // the device key is compared) and an overflowing IMG write; finally the
 // escalation input. Then every boot case of tb/Root_of_Trust_vec.svh through
 // IMG0 / IMG1 (the OTP preloaded by the TB, the device key compared).
+// Then the post-quantum boot cases of tb/Root_of_Trust_pq.hex (all but the
+// 2^14-word image) through IMG0 / IMG1 and SIG, STATUS.boot_pq / pq_err
+// checked; in the first one a SIG word written before the image waits in
+// the holding register and a second one overflows (SIG_OVF).
 `include "Root_of_Trust_vec.svh"
+localparam int RT_PQMAX = 20000;
+logic [31:0] rt_pqv [0:RT_PQMAX-1];
 logic [31:0] otp [0:63];
 int          otp_lat;
 initial begin
@@ -111,6 +117,85 @@ task automatic boot_case(input logic [31:0] lcw, input logic [31:0] arb, input l
   if (ok && key_out != key) fail($sformatf("boot case: device key %h", key_out));
 endtask
 
+// write a signature word once SIG is free; returns 0 (writes nothing) once
+// the boot decision is made: a refused key or type stops the check early
+task automatic rt_sig(input logic [31:0] w, output logic sent);
+  sent = 1'b0;
+  forever begin
+    rd(A_IRQ_STATUS);
+    if (rdv[IRQ_BOOT]) return;
+    rd(A_FLAGS);
+    if (!rdv[FLAG_SIG_FULL]) break;
+  end
+  wr(A_SIG, w);
+  sent = 1'b1;
+endtask
+
+// a post-quantum boot case of tb/Root_of_Trust_pq.hex; ovf: write the first
+// signature word and an overflowing one before the image
+task automatic pq_case(input int at, input logic ovf);
+  int n, ns;
+  logic [31:0] x, ex;
+  logic [255:0] key;
+  n = rt_pqv[at + 27]; ns = rt_pqv[at + 29]; ex = rt_pqv[at + 30];
+  for (int i = 0; i < 8; i++) key[32 * (7 - i) +: 32] = rt_pqv[at + 31 + i];
+  for (int i = 0; i < 64; i++) otp[i] = '0;
+  otp[32] = rt_pqv[at]; otp[34] = rt_pqv[at + 1]; otp[35] = rt_pqv[at + 2];
+  for (int i = 0; i < 8; i++) otp[i] = rt_pqv[at + 3 + i];
+  for (int i = 0; i < 15; i++) otp[36 + i] = rt_pqv[at + 11 + i];
+  rt_reset();
+  wr(A_IRQ_STATUS, IRQ_ALL);
+  rd(A_STATUS);
+  if (!rdv[12]) fail("STATUS.boot_pq clear with the policy word set");
+  if (ovf) begin
+    wr(A_SIG, rt_pqv[at + 39]);
+    wr(A_SIG, 32'hDEAD_BEEF);                          // the core takes nothing yet
+    rd(A_IRQ_STATUS);
+    if (!rdv[IRQ_SIG_OVF] || rdv[IRQ_SIG_DONE]) fail($sformatf("SIG before the image: IRQ_STATUS %h", rdv));
+    wr(A_IRQ_ENABLE, 32'h0);                           // masked, then cleared
+    if (irq) fail("irq with SIG_OVF masked");
+    wr(A_IRQ_STATUS, 32'h1 << IRQ_SIG_OVF);
+    rd(A_IRQ_STATUS);
+    if (rdv[IRQ_SIG_OVF]) fail("SIG_OVF not cleared");
+    wr(A_IRQ_ENABLE, IRQ_ALL);
+  end
+  x = rt_pqv[at + 28];
+  for (int i = 0; i < n; i++) begin
+    if (i > 0) begin x ^= x << 13; x ^= x >> 17; x ^= x << 5; end
+    rt_img(i == 0 ? rt_pqv[at + 26] : x, i == n - 1);
+  end
+  for (int i = ovf ? 1 : 0; i < ns; i++) begin
+    logic sent;
+    rt_sig(rt_pqv[at + 39 + i], sent);
+    if (!sent) break;
+  end
+  poll(A_IRQ_STATUS, 32'h1 << IRQ_BOOT, 32'h1 << IRQ_BOOT, 20000);
+  rt_status(rt_pqv[at] == 32'h0000_FFFF ? 3'd2 : 3'd3, ex[8], ex[8], rt_pqv[at] == 32'h0000_FFFF, ex[8]);
+  rd(A_STATUS);
+  if (rdv[15:13] != ex[2:0]) fail($sformatf("pq case at %0d: pq_err %0d, expected %0d", at, rdv[15:13], ex[2:0]));
+  rd(A_IRQ_STATUS);
+  if (rdv[IRQ_ALERT] == ex[8]) fail($sformatf("pq case: ALERT %0d", rdv[IRQ_ALERT]));
+  if (ex[8] && key_out != key) fail($sformatf("pq case: device key %h", key_out));
+  wr(A_IRQ_ENABLE, 32'h0);                             // SIG_DONE masked, then cleared
+  wr(A_IRQ_STATUS, IRQ_ALL);
+  if (irq) fail("irq after clearing every bit");
+  wr(A_IRQ_ENABLE, IRQ_ALL);
+endtask
+
+task automatic pq_boot_cases;
+  int p, k;
+  if ($fopen("tb/Root_of_Trust_pq.hex", "r") != 0) $readmemh("tb/Root_of_Trust_pq.hex", rt_pqv);
+  else if ($fopen("../tb/Root_of_Trust_pq.hex", "r") != 0) $readmemh("../tb/Root_of_Trust_pq.hex", rt_pqv);
+  else $readmemh("../../../../tb/Root_of_Trust_pq.hex", rt_pqv);
+  if (rt_pqv[0] === 32'hx) fail("tb/Root_of_Trust_pq.hex not found");
+  p = 0; k = 0;
+  while (rt_pqv[p] !== 32'hFFFF_FFFF) begin
+    if (rt_pqv[p + 27] < 1000) pq_case(p, k == 0);
+    p = p + 39 + rt_pqv[p + 29];
+    k++;
+  end
+endtask
+
 task automatic ip_func;
   logic [31:0] x;
   wr(A_IMG0, 32'hFFFF_FFFF); wr(A_IMG0, 32'h0);       // not committed without IMG1
@@ -194,6 +279,7 @@ task automatic ip_func;
   if (rdv[IRQ_CMD_DONE]) fail("command after escalation");
   rt_reset();
   boot_cases();
+  pq_boot_cases();
   wr(A_IMG0, 32'h0); wr(A_IMG1, 32'h1); wr(A_IMG1, 32'h1);   // overflow, now with the pin enabled
   if (!irq) fail("irq pin on IMG_OVF");
   wr(A_IRQ_ENABLE, 0);

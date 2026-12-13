@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # Root_of_Trust Open IP -- sim & synthesis entry points
 S      := Root_of_Trust
-DEPS   := 
+DEPS   := rtl/LMS_Verify_top.sv
+COVLIB := rtl/LMS_Verify_top.sv
 SIM    ?= iverilog
 VFLAGS := -g2012 -Wall
 SYN    ?= yosys

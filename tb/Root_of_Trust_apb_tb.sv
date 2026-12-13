@@ -31,7 +31,7 @@ module Root_of_Trust_apb_tb;
   Root_of_Trust_apb dut (.*);
   always #5 PCLK = ~PCLK;
 
-  localparam logic [31:0] ID_VALUE = 32'h52540100;
+  localparam logic [31:0] ID_VALUE = 32'h52540101;
   localparam logic [11:0] A_ID = 12'h000;
   localparam logic [11:0] A_IRQ_STATUS = 12'h004;
   localparam logic [11:0] A_IRQ_ENABLE = 12'h008;
@@ -46,16 +46,20 @@ module Root_of_Trust_apb_tb;
   localparam logic [11:0] A_CMD = 12'h02C;
   localparam logic [11:0] A_IMG0 = 12'h030;
   localparam logic [11:0] A_IMG1 = 12'h034;
-  localparam logic [11:0] A_RDATA = 12'h038;
-  localparam logic [11:0] A_STATUS = 12'h03C;
+  localparam logic [11:0] A_SIG = 12'h038;
+  localparam logic [11:0] A_RDATA = 12'h03C;
+  localparam logic [11:0] A_STATUS = 12'h040;
   localparam int IRQ_CMD_DONE = 0;
   localparam int IRQ_CMD_ERR = 1;
   localparam int IRQ_BOOT = 2;
   localparam int IRQ_ALERT = 3;
   localparam int IRQ_IMG_DONE = 4;
   localparam int IRQ_IMG_OVF = 5;
+  localparam int IRQ_SIG_DONE = 6;
+  localparam int IRQ_SIG_OVF = 7;
   localparam int FLAG_IMG_FULL = 0;
-  localparam logic [31:0] IRQ_ALL = 32'h3F;
+  localparam int FLAG_SIG_FULL = 1;
+  localparam logic [31:0] IRQ_ALL = 32'hFF;
 
   int errors = 0;
   function automatic void fail(input string m);
@@ -152,6 +156,7 @@ module Root_of_Trust_apb_tb;
     rd_exp(A_CMD, 0);                             // write-only: reads 0
     rd_exp(A_IMG0, 0);
     rd_exp(A_IMG1, 0);
+    rd_exp(A_SIG, 0);
   endtask
 
   task automatic reg_tests;
@@ -175,7 +180,7 @@ module Root_of_Trust_apb_tb;
     bad(0, 12'h003); bad(1, 12'h003);
     bad(0, 12'h011); bad(1, 12'h011);
     bad(0, 12'h013); bad(1, 12'h013);
-    bad(0, 12'h040); bad(1, 12'h040);
+    bad(0, 12'h044); bad(1, 12'h044);
     bad(0, 12'h080); bad(1, 12'h080);
     bad(0, 12'h100); bad(1, 12'h100);
     bad(0, 12'h200); bad(1, 12'h200);
@@ -210,7 +215,7 @@ module Root_of_Trust_apb_tb;
   end
 
   initial begin
-    #100ms;
+    #50ms;
     $display("TEST FAILED: Root_of_Trust_apb (timeout)");
     $finish;
   end

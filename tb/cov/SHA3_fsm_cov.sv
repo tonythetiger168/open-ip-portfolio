@@ -9,7 +9,7 @@ module SHA3_top__fsm_cov (
   input logic [2:0] s_st,
   input logic [1:0] s_ret
 );
-  // ---- FSM SHA3_top.st: 5 states, 8 arcs ----
+  // ---- FSM SHA3_top.st: 5 states, 10 arcs ----
   fsm_st__st__S_IDLE: cover property (@(posedge c_clk) disable iff (!r_rst_n) s_st == 3'd0);
   fsm_st__st__S_ABS: cover property (@(posedge c_clk) disable iff (!r_rst_n) s_st == 3'd1);
   fsm_st__st__S_PAD: cover property (@(posedge c_clk) disable iff (!r_rst_n) s_st == 3'd2);
@@ -21,6 +21,8 @@ module SHA3_top__fsm_cov (
   fsm_arc__st__S_ABS__S_PERM: cover property (@(posedge c_clk) disable iff (!r_rst_n) s_st == 3'd1 ##1 s_st == 3'd3);
   fsm_arc__st__S_PAD__S_PERM: cover property (@(posedge c_clk) disable iff (!r_rst_n) s_st == 3'd2 ##1 s_st == 3'd3);
   fsm_arc__st__S_PERM__S_ABS: cover property (@(posedge c_clk) disable iff (!r_rst_n) s_st == 3'd3 ##1 s_st == 3'd1);
+  fsm_arc__st__S_PERM__S_PAD: cover property (@(posedge c_clk) disable iff (!r_rst_n) s_st == 3'd3 ##1 s_st == 3'd2);
+  fsm_arc__st__S_PERM__S_SQZ: cover property (@(posedge c_clk) disable iff (!r_rst_n) s_st == 3'd3 ##1 s_st == 3'd4);
   fsm_arc__st__S_SQZ__S_IDLE: cover property (@(posedge c_clk) disable iff (!r_rst_n) s_st == 3'd4 ##1 s_st == 3'd0);
   fsm_arc__st__S_SQZ__S_PERM: cover property (@(posedge c_clk) disable iff (!r_rst_n) s_st == 3'd4 ##1 s_st == 3'd3);
   // ---- FSM SHA3_top.ret: 3 states, 3 arcs ----

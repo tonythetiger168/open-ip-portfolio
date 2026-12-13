@@ -23,34 +23,35 @@ module Crypto___Security_Engine_apb (
   output logic        PSLVERR,
   output logic        irq
 );
-  localparam logic [31:0] ID_VALUE = 32'h53480200;
+  localparam logic [31:0] ID_VALUE = 32'h53480300;
 
   // ---------------- APB decode ----------------
   wire        acc     = PSEL & PENABLE;
   wire        wr      = acc & PWRITE;
   wire        rd      = acc & ~PWRITE;
   wire [31:0] wmask   = {{8{PSTRB[3]}}, {8{PSTRB[2]}}, {8{PSTRB[1]}}, {8{PSTRB[0]}}};
-  logic [23:0] hit;
+  logic [31:0] hit;
   always_comb begin
     hit = '0;
-    if (PADDR[1:0] == 2'b00 && PADDR[11:2] < 10'd24) hit[PADDR[11:2]] = 1'b1;
+    if (PADDR[1:0] == 2'b00 && PADDR[11:2] < 10'd32) hit[PADDR[11:2]] = 1'b1;
   end
   assign PREADY  = acc;
   assign PSLVERR = acc & ~|hit;
 
   // ---------------- core ----------------
   logic          c_msg_we;
-  logic [1:0]    c_msg_widx;
+  logic [2:0]    c_msg_widx;
   logic [127:0]  c_msg;
   logic          c_key_we;
-  logic [1:0]    c_key_widx;
+  logic [2:0]    c_key_widx;
   logic [127:0]  c_key;
-  logic [6:0]    c_msg_len;
+  logic [7:0]    c_msg_len;
   logic          c_start;
   logic          c_mode;
+  logic [1:0]    c_alg;
   logic          c_busy;
   logic          c_done;
-  logic [255:0]  c_digest;
+  logic [511:0]  c_digest;
   logic          c_irq;
   Crypto___Security_Engine_top u_core (
     .clk(PCLK),
@@ -64,6 +65,7 @@ module Crypto___Security_Engine_apb (
     .msg_len(c_msg_len),
     .start(c_start),
     .mode(c_mode),
+    .alg(c_alg),
     .busy(c_busy),
     .done(c_done),
     .digest(c_digest),
@@ -81,7 +83,7 @@ module Crypto___Security_Engine_apb (
   logic [31:0] r_KEY1;   // 12'h028 KEY1
   logic [31:0] r_KEY2;   // 12'h02C KEY2
   logic [31:0] r_KEY3;   // 12'h030 KEY3
-  logic [11:0] r_CTRL;   // 12'h034 CTRL
+  logic [16:0] r_CTRL;   // 12'h034 CTRL
   logic [2:0] p_CMD;   // 12'h038 CMD (pulses)
 
   always_ff @(posedge PCLK or negedge PRESETN) begin
@@ -95,7 +97,7 @@ module Crypto___Security_Engine_apb (
       r_KEY1 <= 32'h0;
       r_KEY2 <= 32'h0;
       r_KEY3 <= 32'h0;
-      r_CTRL <= 12'h0;
+      r_CTRL <= 17'h0;
       p_CMD <= '0;
     end else begin
       irq_status <= (irq_status & ~((wr && hit[1]) ? PWDATA[1:0] & wmask[1:0] : '0)) | irq_set;
@@ -109,7 +111,7 @@ module Crypto___Security_Engine_apb (
       if (wr && hit[10]) r_KEY1 <= (r_KEY1 & ~wmask[31:0]) | (PWDATA[31:0] & wmask[31:0]);
       if (wr && hit[11]) r_KEY2 <= (r_KEY2 & ~wmask[31:0]) | (PWDATA[31:0] & wmask[31:0]);
       if (wr && hit[12]) r_KEY3 <= (r_KEY3 & ~wmask[31:0]) | (PWDATA[31:0] & wmask[31:0]);
-      if (wr && hit[13]) r_CTRL <= (r_CTRL & ~wmask[11:0]) | (PWDATA[11:0] & wmask[11:0]);
+      if (wr && hit[13]) r_CTRL <= (r_CTRL & ~wmask[16:0]) | (PWDATA[16:0] & wmask[16:0]);
       p_CMD <= (wr && hit[14]) ? PWDATA[2:0] & wmask[2:0] : '0;
     end
   end
@@ -123,10 +125,11 @@ module Crypto___Security_Engine_apb (
   assign c_key[63:32] = r_KEY1[31:0];
   assign c_key[95:64] = r_KEY2[31:0];
   assign c_key[127:96] = r_KEY3[31:0];
-  assign c_msg_len = r_CTRL[6:0];
-  assign c_mode = r_CTRL[7:7];
-  assign c_msg_widx = r_CTRL[9:8];
-  assign c_key_widx = r_CTRL[11:10];
+  assign c_msg_len = r_CTRL[7:0];
+  assign c_mode = r_CTRL[8:8];
+  assign c_msg_widx = r_CTRL[11:9];
+  assign c_key_widx = r_CTRL[14:12];
+  assign c_alg = r_CTRL[16:15];
   assign c_msg_we = p_CMD[0:0];
   assign c_key_we = p_CMD[1:1];
   assign c_start = p_CMD[2:2];
@@ -165,7 +168,15 @@ module Crypto___Security_Engine_apb (
       10'd20: apb_rdata = 32'({c_digest[191:160]});
       10'd21: apb_rdata = 32'({c_digest[223:192]});
       10'd22: apb_rdata = 32'({c_digest[255:224]});
-      10'd23: apb_rdata = 32'({c_busy});
+      10'd23: apb_rdata = 32'({c_digest[287:256]});
+      10'd24: apb_rdata = 32'({c_digest[319:288]});
+      10'd25: apb_rdata = 32'({c_digest[351:320]});
+      10'd26: apb_rdata = 32'({c_digest[383:352]});
+      10'd27: apb_rdata = 32'({c_digest[415:384]});
+      10'd28: apb_rdata = 32'({c_digest[447:416]});
+      10'd29: apb_rdata = 32'({c_digest[479:448]});
+      10'd30: apb_rdata = 32'({c_digest[511:480]});
+      10'd31: apb_rdata = 32'({c_busy});
       default: apb_rdata = '0;
     endcase
   end

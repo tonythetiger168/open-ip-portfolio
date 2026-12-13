@@ -8,7 +8,7 @@ module Root_of_Trust_top__fsm_cov (
   input logic r_rst_n,
   input logic [4:0] s_ms
 );
-  // ---- FSM Root_of_Trust_top.ms: 18 states, 28 arcs ----
+  // ---- FSM Root_of_Trust_top.ms: 20 states, 32 arcs ----
   fsm_st__ms__M_INIT: cover property (@(posedge c_clk) disable iff (!r_rst_n) s_ms == 5'd0);
   fsm_st__ms__M_IDLE: cover property (@(posedge c_clk) disable iff (!r_rst_n) s_ms == 5'd1);
   fsm_st__ms__M_RD: cover property (@(posedge c_clk) disable iff (!r_rst_n) s_ms == 5'd2);
@@ -23,11 +23,13 @@ module Root_of_Trust_top__fsm_cov (
   fsm_st__ms__M_PAD: cover property (@(posedge c_clk) disable iff (!r_rst_n) s_ms == 5'd11);
   fsm_st__ms__M_PADH: cover property (@(posedge c_clk) disable iff (!r_rst_n) s_ms == 5'd12);
   fsm_st__ms__M_VER: cover property (@(posedge c_clk) disable iff (!r_rst_n) s_ms == 5'd13);
-  fsm_st__ms__M_KLD: cover property (@(posedge c_clk) disable iff (!r_rst_n) s_ms == 5'd14);
-  fsm_st__ms__M_KH: cover property (@(posedge c_clk) disable iff (!r_rst_n) s_ms == 5'd15);
-  fsm_st__ms__M_KMH: cover property (@(posedge c_clk) disable iff (!r_rst_n) s_ms == 5'd16);
-  fsm_st__ms__M_ESC: cover property (@(posedge c_clk) disable iff (!r_rst_n) s_ms == 5'd17);
-  fsm_arc__ms__ANY__M_ESC: cover property (@(posedge c_clk) disable iff (!r_rst_n) s_ms != 5'd17 ##1 s_ms == 5'd17);
+  fsm_st__ms__M_PQK: cover property (@(posedge c_clk) disable iff (!r_rst_n) s_ms == 5'd14);
+  fsm_st__ms__M_PQV: cover property (@(posedge c_clk) disable iff (!r_rst_n) s_ms == 5'd15);
+  fsm_st__ms__M_KLD: cover property (@(posedge c_clk) disable iff (!r_rst_n) s_ms == 5'd16);
+  fsm_st__ms__M_KH: cover property (@(posedge c_clk) disable iff (!r_rst_n) s_ms == 5'd17);
+  fsm_st__ms__M_KMH: cover property (@(posedge c_clk) disable iff (!r_rst_n) s_ms == 5'd18);
+  fsm_st__ms__M_ESC: cover property (@(posedge c_clk) disable iff (!r_rst_n) s_ms == 5'd19);
+  fsm_arc__ms__ANY__M_ESC: cover property (@(posedge c_clk) disable iff (!r_rst_n) s_ms != 5'd19 ##1 s_ms == 5'd19);
   fsm_arc__ms__M_INIT__M_IDLE: cover property (@(posedge c_clk) disable iff (!r_rst_n) s_ms == 5'd0 ##1 s_ms == 5'd1);
   fsm_arc__ms__M_IDLE__M_RD: cover property (@(posedge c_clk) disable iff (!r_rst_n) s_ms == 5'd1 ##1 s_ms == 5'd2);
   fsm_arc__ms__M_IDLE__M_PG: cover property (@(posedge c_clk) disable iff (!r_rst_n) s_ms == 5'd1 ##1 s_ms == 5'd3);
@@ -39,11 +41,15 @@ module Root_of_Trust_top__fsm_cov (
   fsm_arc__ms__M_PAD__M_VER: cover property (@(posedge c_clk) disable iff (!r_rst_n) s_ms == 5'd11 ##1 s_ms == 5'd13);
   fsm_arc__ms__M_PADH__M_PAD: cover property (@(posedge c_clk) disable iff (!r_rst_n) s_ms == 5'd12 ##1 s_ms == 5'd11);
   fsm_arc__ms__M_VER__M_IDLE: cover property (@(posedge c_clk) disable iff (!r_rst_n) s_ms == 5'd13 ##1 s_ms == 5'd1);
-  fsm_arc__ms__M_VER__M_KLD: cover property (@(posedge c_clk) disable iff (!r_rst_n) s_ms == 5'd13 ##1 s_ms == 5'd14);
-  fsm_arc__ms__M_KLD__M_KH: cover property (@(posedge c_clk) disable iff (!r_rst_n) s_ms == 5'd14 ##1 s_ms == 5'd15);
-  fsm_arc__ms__M_KH__M_KMH: cover property (@(posedge c_clk) disable iff (!r_rst_n) s_ms == 5'd15 ##1 s_ms == 5'd16);
-  fsm_arc__ms__M_KMH__M_IDLE: cover property (@(posedge c_clk) disable iff (!r_rst_n) s_ms == 5'd16 ##1 s_ms == 5'd1);
-  fsm_arc__ms__M_KMH__M_KLD: cover property (@(posedge c_clk) disable iff (!r_rst_n) s_ms == 5'd16 ##1 s_ms == 5'd14);
+  fsm_arc__ms__M_VER__M_PQK: cover property (@(posedge c_clk) disable iff (!r_rst_n) s_ms == 5'd13 ##1 s_ms == 5'd14);
+  fsm_arc__ms__M_VER__M_KLD: cover property (@(posedge c_clk) disable iff (!r_rst_n) s_ms == 5'd13 ##1 s_ms == 5'd16);
+  fsm_arc__ms__M_PQK__M_PQV: cover property (@(posedge c_clk) disable iff (!r_rst_n) s_ms == 5'd14 ##1 s_ms == 5'd15);
+  fsm_arc__ms__M_PQV__M_IDLE: cover property (@(posedge c_clk) disable iff (!r_rst_n) s_ms == 5'd15 ##1 s_ms == 5'd1);
+  fsm_arc__ms__M_PQV__M_KLD: cover property (@(posedge c_clk) disable iff (!r_rst_n) s_ms == 5'd15 ##1 s_ms == 5'd16);
+  fsm_arc__ms__M_KLD__M_KH: cover property (@(posedge c_clk) disable iff (!r_rst_n) s_ms == 5'd16 ##1 s_ms == 5'd17);
+  fsm_arc__ms__M_KH__M_KMH: cover property (@(posedge c_clk) disable iff (!r_rst_n) s_ms == 5'd17 ##1 s_ms == 5'd18);
+  fsm_arc__ms__M_KMH__M_IDLE: cover property (@(posedge c_clk) disable iff (!r_rst_n) s_ms == 5'd18 ##1 s_ms == 5'd1);
+  fsm_arc__ms__M_KMH__M_KLD: cover property (@(posedge c_clk) disable iff (!r_rst_n) s_ms == 5'd18 ##1 s_ms == 5'd16);
   fsm_arc__ms__M_RD__M_IDLE: cover property (@(posedge c_clk) disable iff (!r_rst_n) s_ms == 5'd2 ##1 s_ms == 5'd1);
   fsm_arc__ms__M_PG__M_PV: cover property (@(posedge c_clk) disable iff (!r_rst_n) s_ms == 5'd3 ##1 s_ms == 5'd4);
   fsm_arc__ms__M_PV__M_IDLE: cover property (@(posedge c_clk) disable iff (!r_rst_n) s_ms == 5'd4 ##1 s_ms == 5'd1);

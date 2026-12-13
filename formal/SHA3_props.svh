@@ -12,7 +12,7 @@
 
   wire f_chk = !f_init && rst_n;
   // the control state, the return state and the mode are legal ones
-  wire fa_state = st <= S_SQZ && ret <= R_SQZ && md <= M_X256;
+  wire fa_state = st <= S_SQZ && ret <= R_SQZ && md <= M_C256;
   // the lane index stays inside the rate block; a permutation starts at lane 0
   wire fa_lane  = (st == S_IDLE) || (li <= rlm1) && (st != S_PERM || li == 5'd0);
   // the round counter runs only in a permutation

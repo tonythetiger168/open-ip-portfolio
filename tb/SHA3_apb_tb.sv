@@ -17,7 +17,7 @@ module SHA3_apb_tb;
   SHA3_apb dut (.*);
   always #5 PCLK = ~PCLK;
 
-  localparam logic [31:0] ID_VALUE = 32'h53330100;
+  localparam logic [31:0] ID_VALUE = 32'h53330200;
   localparam logic [11:0] A_ID = 12'h000;
   localparam logic [11:0] A_IRQ_STATUS = 12'h004;
   localparam logic [11:0] A_IRQ_ENABLE = 12'h008;
@@ -140,7 +140,7 @@ module SHA3_apb_tb;
     wr(A_FLAGS, 32'hFFFF_FFFF);
     rw_test(A_SCRATCH, 32'hFFFF_FFFF, 0);
     rw_test(A_IRQ_ENABLE, IRQ_ALL, 0);
-    rw_test(A_CTRL, 32'h7, 32'h1);
+    rw_test(A_CTRL, 32'hF, 32'h1);
     wr(A_DIGEST0, 32'hFFFF_FFFF);                     // read-only: ignored
     wr(A_DIGEST1, 32'hFFFF_FFFF);                     // read-only: ignored
     wr(A_DIGEST2, 32'hFFFF_FFFF);                     // read-only: ignored

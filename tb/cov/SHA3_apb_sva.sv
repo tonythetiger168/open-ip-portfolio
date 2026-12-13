@@ -13,7 +13,7 @@ module SHA3_apb_sva (
   input logic [3:0] PSTRB,
   input logic [31:0] PRDATA,
   input logic PREADY, PSLVERR, irq,
-  input logic [2:0] c_mode,
+  input logic [3:0] c_mode,
   input logic  c_start,
   input logic [63:0] c_in_data,
   input logic [3:0] c_in_bytes,
@@ -73,7 +73,7 @@ module SHA3_apb_sva (
       m_w[1] <= (m_w[1] & ~((m_wr && m_map && m_idx == 1) ? PWDATA & m_be : 0)) | 32'(m_set);
       if (m_wr && m_map && m_idx == 2) m_w[2] <= ((m_w[2] & ~m_be) | (PWDATA & m_be)) & 32'h1F;
       if (m_wr && m_map && m_idx == 4) m_w[4] <= ((m_w[4] & ~m_be) | (PWDATA & m_be)) & 32'hFFFFFFFF;
-      if (m_wr && m_map && m_idx == 5) m_w[5] <= ((m_w[5] & ~m_be) | (PWDATA & m_be)) & 32'h7;
+      if (m_wr && m_map && m_idx == 5) m_w[5] <= ((m_w[5] & ~m_be) | (PWDATA & m_be)) & 32'hF;
       m_pulse_CMD <= (m_wr && m_map && m_idx == 6) ? PWDATA & m_be & 32'h1 : 0;
       if (m_wr && m_map && m_idx == 7 && !m_state_MSG) m_w[7] <= ((m_w[7] & ~m_be) | (PWDATA & m_be)) & 32'hFFFFFFFF;
       if (m_wr && m_map && m_idx == 8 && !m_state_MSG) m_w[8] <= ((m_w[8] & ~m_be) | (PWDATA & m_be)) & 32'hFFFFFFFF;
@@ -91,7 +91,7 @@ module SHA3_apb_sva (
 
   function automatic logic [31:0] m_read(input logic [9:0] i);
     case (i)
-      0: return 32'h53330100;
+      0: return 32'h53330200;
       1: return m_w[1];
       2: return m_w[2];
       3: return 32'({m_state_DIGEST, m_state_MSG});
@@ -116,7 +116,7 @@ module SHA3_apb_sva (
   `SVA_IMP(a_unmapped_read_zero, m_rd && !m_map, PRDATA == 0)
   `SVA_IMP(a_prdata_zero_outside_read, !m_rd, PRDATA == 0)
   `SVA_INV(a_irq_pin, irq == |(m_w[1][4:0] & m_w[2][4:0]))
-  `SVA_INV(a_core_mode, c_mode == m_w[5][2:0])
+  `SVA_INV(a_core_mode, c_mode == m_w[5][3:0])
   `SVA_INV(a_core_start, c_start == m_pulse_CMD[0])
   `SVA_INV(a_core_in_data_31_0, c_in_data[31:0] == m_w[7][31:0])
   `SVA_INV(a_core_in_data_63_32, c_in_data[63:32] == m_w[8][31:0])
@@ -124,7 +124,7 @@ module SHA3_apb_sva (
   `SVA_INV(a_core_in_last, c_in_last == m_w[9][4:4])
   `SVA_INV(a_core_in_valid, c_in_valid == m_state_MSG)
   `SVA_INV(a_core_out_ready, c_out_ready == (!m_state_DIGEST || (m_rd && m_map && m_idx == 12)))
-  `SVA_RST(a_reset_values, !PRESETN, PRDATA == 0 && !irq && c_mode == 3'h1 && c_start == 1'h0 && c_in_data[31:0] == 32'h0 && c_in_data[63:32] == 32'h0 && c_in_bytes == 4'h0 && c_in_last == 1'h0 && !c_in_valid && c_out_ready)
+  `SVA_RST(a_reset_values, !PRESETN, PRDATA == 0 && !irq && c_mode == 4'h1 && c_start == 1'h0 && c_in_data[31:0] == 32'h0 && c_in_data[63:32] == 32'h0 && c_in_bytes == 4'h0 && c_in_last == 1'h0 && !c_in_valid && c_out_ready)
 
   // ---------------- functional coverage ----------------
   `FC(rd_ID, m_rd && m_map && m_idx == 0)

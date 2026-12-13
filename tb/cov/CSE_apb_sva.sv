@@ -15,6 +15,7 @@ module CSE_apb_sva (
   input logic PREADY, PSLVERR, irq,
   input logic [127:0] c_din,
   input logic  c_enc_dec,
+  input logic [1:0] c_key_len,
   input logic  c_start,
   input logic [127:0] c_dout,
   input logic  c_busy,
@@ -26,10 +27,10 @@ module CSE_apb_sva (
   `COV_CLOCKING(PCLK, !PRESETN)
   wire        m_wr  = PSEL && PENABLE && PWRITE;
   wire        m_rd  = PSEL && PENABLE && !PWRITE;
-  wire        m_map = PADDR[1:0] == 2'b00 && (PADDR >> 2) < 20;
+  wire        m_map = PADDR[1:0] == 2'b00 && (PADDR >> 2) < 24;
   wire [9:0] m_idx = PADDR[11:2];
   wire [31:0] m_be  = {{8{PSTRB[3]}}, {8{PSTRB[2]}}, {8{PSTRB[1]}}, {8{PSTRB[0]}}};
-  logic [31:0] m_w [0:19];          // model of every stored word
+  logic [31:0] m_w [0:23];          // model of every stored word
   logic [1:0] m_set;                // interrupt bits set this clock
   logic [31:0] m_pulse_CMD;
 
@@ -54,30 +55,34 @@ module CSE_apb_sva (
       m_w[10] <= 32'h0;
       m_w[11] <= 32'h0;
       m_w[12] <= 32'h0;
-      m_w[13] <= 32'h1;
+      m_w[13] <= 32'h0;
       m_w[14] <= 32'h0;
       m_w[15] <= 32'h0;
       m_w[16] <= 32'h0;
-      m_w[17] <= 32'h0;
+      m_w[17] <= 32'h1;
       m_w[18] <= 32'h0;
       m_w[19] <= 32'h0;
+      m_w[20] <= 32'h0;
+      m_w[21] <= 32'h0;
+      m_w[22] <= 32'h0;
+      m_w[23] <= 32'h0;
       m_pulse_CMD <= 0;
     end else begin
       m_w[1] <= (m_w[1] & ~((m_wr && m_map && m_idx == 1) ? PWDATA & m_be : 0)) | 32'(m_set);
       if (m_wr && m_map && m_idx == 2) m_w[2] <= ((m_w[2] & ~m_be) | (PWDATA & m_be)) & 32'h3;
       if (m_wr && m_map && m_idx == 4) m_w[4] <= ((m_w[4] & ~m_be) | (PWDATA & m_be)) & 32'hFFFFFFFF;
-      if (m_wr && m_map && m_idx == 9) m_w[9] <= ((m_w[9] & ~m_be) | (PWDATA & m_be)) & 32'hFFFFFFFF;
-      if (m_wr && m_map && m_idx == 10) m_w[10] <= ((m_w[10] & ~m_be) | (PWDATA & m_be)) & 32'hFFFFFFFF;
-      if (m_wr && m_map && m_idx == 11) m_w[11] <= ((m_w[11] & ~m_be) | (PWDATA & m_be)) & 32'hFFFFFFFF;
-      if (m_wr && m_map && m_idx == 12) m_w[12] <= ((m_w[12] & ~m_be) | (PWDATA & m_be)) & 32'hFFFFFFFF;
-      if (m_wr && m_map && m_idx == 13) m_w[13] <= ((m_w[13] & ~m_be) | (PWDATA & m_be)) & 32'h1;
-      m_pulse_CMD <= (m_wr && m_map && m_idx == 14) ? PWDATA & m_be & 32'h1 : 0;
+      if (m_wr && m_map && m_idx == 13) m_w[13] <= ((m_w[13] & ~m_be) | (PWDATA & m_be)) & 32'hFFFFFFFF;
+      if (m_wr && m_map && m_idx == 14) m_w[14] <= ((m_w[14] & ~m_be) | (PWDATA & m_be)) & 32'hFFFFFFFF;
+      if (m_wr && m_map && m_idx == 15) m_w[15] <= ((m_w[15] & ~m_be) | (PWDATA & m_be)) & 32'hFFFFFFFF;
+      if (m_wr && m_map && m_idx == 16) m_w[16] <= ((m_w[16] & ~m_be) | (PWDATA & m_be)) & 32'hFFFFFFFF;
+      if (m_wr && m_map && m_idx == 17) m_w[17] <= ((m_w[17] & ~m_be) | (PWDATA & m_be)) & 32'h7;
+      m_pulse_CMD <= (m_wr && m_map && m_idx == 18) ? PWDATA & m_be & 32'h1 : 0;
     end
   end
 
   function automatic logic [31:0] m_read(input logic [9:0] i);
     case (i)
-      0: return 32'h43450200;
+      0: return 32'h43450300;
       1: return m_w[1];
       2: return m_w[2];
       3: return 0;
@@ -86,39 +91,44 @@ module CSE_apb_sva (
       6: return 0;
       7: return 0;
       8: return 0;
-      9: return m_w[9];
-      10: return m_w[10];
-      11: return m_w[11];
-      12: return m_w[12];
+      9: return 0;
+      10: return 0;
+      11: return 0;
+      12: return 0;
       13: return m_w[13];
-      14: return 0;
-      15: return (32'(c_dout[31:0]) << 0);
-      16: return (32'(c_dout[63:32]) << 0);
-      17: return (32'(c_dout[95:64]) << 0);
-      18: return (32'(c_dout[127:96]) << 0);
-      19: return (32'(c_busy) << 0);
+      14: return m_w[14];
+      15: return m_w[15];
+      16: return m_w[16];
+      17: return m_w[17];
+      18: return 0;
+      19: return (32'(c_dout[31:0]) << 0);
+      20: return (32'(c_dout[63:32]) << 0);
+      21: return (32'(c_dout[95:64]) << 0);
+      22: return (32'(c_dout[127:96]) << 0);
+      23: return (32'(c_busy) << 0);
       default: return 0;
     endcase
   endfunction
 
   // ---------------- assertions ----------------
   `SVA_INV(a_pready_zero_wait, PREADY == (PSEL && PENABLE))
-  wire        m_bus_partial = PWRITE && PSTRB != 4'hF && m_map && (m_idx == 5 || m_idx == 6 || m_idx == 7 || m_idx == 8);   // dropped with PSLVERR
+  wire        m_bus_partial = PWRITE && PSTRB != 4'hF && m_map && (m_idx == 5 || m_idx == 6 || m_idx == 7 || m_idx == 8 || m_idx == 9 || m_idx == 10 || m_idx == 11 || m_idx == 12);   // dropped with PSLVERR
   `SVA_IMP(a_pslverr_decode, PSEL && PENABLE, PSLVERR == (!m_map || m_bus_partial))
   `SVA_IMP(a_read_data, m_rd && m_map, PRDATA == m_read(m_idx))
   `SVA_IMP(a_unmapped_read_zero, m_rd && !m_map, PRDATA == 0)
   `SVA_IMP(a_prdata_zero_outside_read, !m_rd, PRDATA == 0)
   `SVA_INV(a_irq_pin, irq == |(m_w[1][1:0] & m_w[2][1:0]))
-  `SVA_INV(a_core_din_31_0, c_din[31:0] == m_w[9][31:0])
-  `SVA_INV(a_core_din_63_32, c_din[63:32] == m_w[10][31:0])
-  `SVA_INV(a_core_din_95_64, c_din[95:64] == m_w[11][31:0])
-  `SVA_INV(a_core_din_127_96, c_din[127:96] == m_w[12][31:0])
-  `SVA_INV(a_core_enc_dec, c_enc_dec == m_w[13][0:0])
+  `SVA_INV(a_core_din_31_0, c_din[31:0] == m_w[13][31:0])
+  `SVA_INV(a_core_din_63_32, c_din[63:32] == m_w[14][31:0])
+  `SVA_INV(a_core_din_95_64, c_din[95:64] == m_w[15][31:0])
+  `SVA_INV(a_core_din_127_96, c_din[127:96] == m_w[16][31:0])
+  `SVA_INV(a_core_enc_dec, c_enc_dec == m_w[17][0:0])
+  `SVA_INV(a_core_key_len, c_key_len == m_w[17][2:1])
   `SVA_INV(a_core_start, c_start == m_pulse_CMD[0])
-  wire m_bus_wr_KEY = m_wr && m_map && PSTRB == 4'hF && (m_idx == 5 || m_idx == 6 || m_idx == 7 || m_idx == 8);
+  wire m_bus_wr_KEY = m_wr && m_map && PSTRB == 4'hF && (m_idx == 5 || m_idx == 6 || m_idx == 7 || m_idx == 8 || m_idx == 9 || m_idx == 10 || m_idx == 11 || m_idx == 12);
   `SVA_INV(a_core_key_we, c_key_we == m_bus_wr_KEY)
-  `SVA_IMP(a_core_key_widx_key, m_bus_wr_KEY, int'(u_core.key_widx) == (m_idx == 5 ? 0 : m_idx == 6 ? 1 : m_idx == 7 ? 2 : m_idx == 8 ? 3 : 0) && c_key == PWDATA[31:0])
-  `SVA_RST(a_reset_values, !PRESETN, PRDATA == 0 && !irq && c_din[31:0] == 32'h0 && c_din[63:32] == 32'h0 && c_din[95:64] == 32'h0 && c_din[127:96] == 32'h0 && c_enc_dec == 1'h1 && c_start == 1'h0 && !c_key_we)
+  `SVA_IMP(a_core_key_widx_key, m_bus_wr_KEY, int'(u_core.key_widx) == (m_idx == 5 ? 0 : m_idx == 6 ? 1 : m_idx == 7 ? 2 : m_idx == 8 ? 3 : m_idx == 9 ? 4 : m_idx == 10 ? 5 : m_idx == 11 ? 6 : m_idx == 12 ? 7 : 0) && c_key == PWDATA[31:0])
+  `SVA_RST(a_reset_values, !PRESETN, PRDATA == 0 && !irq && c_din[31:0] == 32'h0 && c_din[63:32] == 32'h0 && c_din[95:64] == 32'h0 && c_din[127:96] == 32'h0 && c_enc_dec == 1'h1 && c_key_len == 2'h0 && c_start == 1'h0 && !c_key_we)
 
   // ---------------- functional coverage ----------------
   `FC(rd_ID, m_rd && m_map && m_idx == 0)
@@ -139,28 +149,36 @@ module CSE_apb_sva (
   `FC(wr_KEY2, m_wr && m_map && m_idx == 7)
   `FC(rd_KEY3, m_rd && m_map && m_idx == 8)
   `FC(wr_KEY3, m_wr && m_map && m_idx == 8)
-  `FC(rd_DIN0, m_rd && m_map && m_idx == 9)
-  `FC(wr_DIN0, m_wr && m_map && m_idx == 9)
-  `FC(rd_DIN1, m_rd && m_map && m_idx == 10)
-  `FC(wr_DIN1, m_wr && m_map && m_idx == 10)
-  `FC(rd_DIN2, m_rd && m_map && m_idx == 11)
-  `FC(wr_DIN2, m_wr && m_map && m_idx == 11)
-  `FC(rd_DIN3, m_rd && m_map && m_idx == 12)
-  `FC(wr_DIN3, m_wr && m_map && m_idx == 12)
-  `FC(rd_CTRL, m_rd && m_map && m_idx == 13)
-  `FC(wr_CTRL, m_wr && m_map && m_idx == 13)
-  `FC(rd_CMD, m_rd && m_map && m_idx == 14)
-  `FC(wr_CMD, m_wr && m_map && m_idx == 14)
-  `FC(rd_DOUT0, m_rd && m_map && m_idx == 15)
-  `FC(wr_DOUT0, m_wr && m_map && m_idx == 15)
-  `FC(rd_DOUT1, m_rd && m_map && m_idx == 16)
-  `FC(wr_DOUT1, m_wr && m_map && m_idx == 16)
-  `FC(rd_DOUT2, m_rd && m_map && m_idx == 17)
-  `FC(wr_DOUT2, m_wr && m_map && m_idx == 17)
-  `FC(rd_DOUT3, m_rd && m_map && m_idx == 18)
-  `FC(wr_DOUT3, m_wr && m_map && m_idx == 18)
-  `FC(rd_STATUS, m_rd && m_map && m_idx == 19)
-  `FC(wr_STATUS, m_wr && m_map && m_idx == 19)
+  `FC(rd_KEY4, m_rd && m_map && m_idx == 9)
+  `FC(wr_KEY4, m_wr && m_map && m_idx == 9)
+  `FC(rd_KEY5, m_rd && m_map && m_idx == 10)
+  `FC(wr_KEY5, m_wr && m_map && m_idx == 10)
+  `FC(rd_KEY6, m_rd && m_map && m_idx == 11)
+  `FC(wr_KEY6, m_wr && m_map && m_idx == 11)
+  `FC(rd_KEY7, m_rd && m_map && m_idx == 12)
+  `FC(wr_KEY7, m_wr && m_map && m_idx == 12)
+  `FC(rd_DIN0, m_rd && m_map && m_idx == 13)
+  `FC(wr_DIN0, m_wr && m_map && m_idx == 13)
+  `FC(rd_DIN1, m_rd && m_map && m_idx == 14)
+  `FC(wr_DIN1, m_wr && m_map && m_idx == 14)
+  `FC(rd_DIN2, m_rd && m_map && m_idx == 15)
+  `FC(wr_DIN2, m_wr && m_map && m_idx == 15)
+  `FC(rd_DIN3, m_rd && m_map && m_idx == 16)
+  `FC(wr_DIN3, m_wr && m_map && m_idx == 16)
+  `FC(rd_CTRL, m_rd && m_map && m_idx == 17)
+  `FC(wr_CTRL, m_wr && m_map && m_idx == 17)
+  `FC(rd_CMD, m_rd && m_map && m_idx == 18)
+  `FC(wr_CMD, m_wr && m_map && m_idx == 18)
+  `FC(rd_DOUT0, m_rd && m_map && m_idx == 19)
+  `FC(wr_DOUT0, m_wr && m_map && m_idx == 19)
+  `FC(rd_DOUT1, m_rd && m_map && m_idx == 20)
+  `FC(wr_DOUT1, m_wr && m_map && m_idx == 20)
+  `FC(rd_DOUT2, m_rd && m_map && m_idx == 21)
+  `FC(wr_DOUT2, m_wr && m_map && m_idx == 21)
+  `FC(rd_DOUT3, m_rd && m_map && m_idx == 22)
+  `FC(wr_DOUT3, m_wr && m_map && m_idx == 22)
+  `FC(rd_STATUS, m_rd && m_map && m_idx == 23)
+  `FC(wr_STATUS, m_wr && m_map && m_idx == 23)
   `FC(unmapped_read, m_rd && !m_map && PADDR[1:0] == 0)
   `FC(unmapped_write, m_wr && !m_map && PADDR[1:0] == 0)
   `FC(misaligned_read, m_rd && PADDR[1:0] != 0)
