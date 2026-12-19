@@ -1,0 +1,1 @@
+TOGGLE \.atready:1->0 # atready is tied to 1: the buffer accepts every beat (and drops it outside a capture), so it never falls

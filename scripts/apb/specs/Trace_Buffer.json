@@ -1,0 +1,102 @@
+{
+  "title": "CoreSight-style embedded trace buffer: ATB slave capturing into a 64-word circular RAM, trigger counter, acquisition complete, flush, and register read-out",
+  "code": "0x5442",
+  "version": "1.0",
+  "tb_clk_ns": 10,
+  "features": [
+    "ATB slave that never stalls: while capturing, every beat is written to RAM[RWP] as {atbytes, atid, atdata} and RWP wraps at DEPTH (FULL marks the first wrap).",
+    "Trigger (`trig_in`, rising edge, for example from a cross-trigger interface): TRIGGERED, and with FFCR.STOP the capture stops TRG words later (ACQCOMP, interrupt ACQ_COMP).",
+    "Flush toward the trace sources (`afvalid` / `afready`) on the trigger (FFCR.FLUSH) or by hand.",
+    "Read-out: set RRP (for a wrapped buffer: RRP = RWP for the oldest word), then read RRD DEPTH times; RID gives each word's trace ID and byte count."
+  ],
+  "regs": [
+    {
+      "name": "CORE",
+      "kind": "bus",
+      "wen": "wen",
+      "waddr": "waddr",
+      "wdata": "wdata",
+      "ren": "ren",
+      "raddr": "raddr",
+      "rdata": "rdata",
+      "words": [
+        {
+          "name": "CTRL",
+          "w": 0,
+          "r": 0,
+          "desc": "[0] capture enable; a rising edge starts a new acquisition (clears FULL, TRIGGERED, ACQCOMP)"
+        },
+        {
+          "name": "STS",
+          "r": 1,
+          "desc": "{[3] FLUSHING, [2] ACQCOMP, [1] TRIGGERED, [0] FULL}"
+        },
+        {
+          "name": "RRD",
+          "r": 2,
+          "desc": "trace data at RRP; each read advances RRP (wrapping) and loads RID"
+        },
+        {
+          "name": "RID",
+          "r": 3,
+          "desc": "{[8:7] atbytes, [6:0] atid} of the word last read from RRD"
+        },
+        {
+          "name": "RRP",
+          "w": 4,
+          "r": 4,
+          "desc": "RAM read pointer (word address)"
+        },
+        {
+          "name": "RWP",
+          "w": 5,
+          "r": 5,
+          "desc": "RAM write pointer; a write clears FULL"
+        },
+        {
+          "name": "TRG",
+          "w": 6,
+          "r": 6,
+          "desc": "words captured after the trigger before the acquisition completes (with FFCR.STOP)"
+        },
+        {
+          "name": "FFCR",
+          "w": 7,
+          "r": 7,
+          "desc": "[0] STOP: stop TRG words after the trigger; [1] FLUSH: flush on the trigger; [2] write 1: flush now (reads 0)"
+        },
+        {
+          "name": "DEPTH",
+          "r": 8,
+          "desc": "RAM size in words"
+        }
+      ]
+    }
+  ],
+  "irqs": [
+    {
+      "name": "ACQ_COMP",
+      "port": "acq_comp",
+      "desc": "the acquisition completed (TRG words after the trigger, FFCR.STOP)"
+    },
+    {
+      "name": "FULL",
+      "port": "full_evt",
+      "desc": "the write pointer wrapped: the oldest trace is being overwritten"
+    }
+  ],
+  "notes": [
+    "`atvalid`, `atready`, `atdata`, `atid`, `atbytes`, `afvalid`, `afready` (the ATB slave) and `trig_in` pass through as wrapper pins; all run on PCLK.",
+    "The register set follows Arm's CoreSight ETB in spirit (RDP, STS, RRD, RRP, RWP, TRG, CTL, FFCR) with a compact layout; it is not register compatible and has no formatter (each RAM word keeps its own ID instead), lock, claim or integration registers.",
+    "The RAM is not reset: RRD of a word never written reads undefined data."
+  ],
+  "sequence": [
+    "Write RWP (usually 0), TRG and FFCR (STOP = 1, FLUSH as needed), then CTRL = 1.",
+    "Wait for ACQ_COMP (or poll STS.ACQCOMP), or write CTRL = 0 to stop by hand.",
+    "If STS.FULL: write RRP = RWP and read DEPTH words; else write RRP = 0 and read RWP words. Read RID after each RRD for the trace ID."
+  ],
+  "verification": [
+    "Core TB (tb/Trace_Buffer_tb.sv): a reference model (RAM, pointers, flags, trigger counter, flush) checks every register read and afvalid / acq_comp / full_evt every clock; wrap and full read-out, TRG of 0, 1, 5, DEPTH and DEPTH + 20 (also after a wrap), ignored triggers (held level, second trigger, disabled), flush on trigger and by hand, re-enable, reset, then a random mix.",
+    "Checker tb/cov/Trace_Buffer_sva.sv: its own trigger state checks TRIGGERED / ACQCOMP / acq_comp; checks every RAM write, RWP, FULL, RRD / RRP / RID and the flush handshake; coverage of TRG classes at completion, wraps, ignored triggers, dropped beats and flush cases."
+  ]
+}
