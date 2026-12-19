@@ -1,0 +1,261 @@
+{
+  "title": "GIC-style interrupt controller: 32 interrupt IDs (8 software-generated, 24 peripheral lines, level or edge), 4-bit priorities, per-ID target CPUs, NCPU CPU interfaces with priority mask, acknowledge, end of interrupt and preemption",
+  "code": "0x4743",
+  "version": "1.0",
+  "tb_clk_ns": 10,
+  "tb_timeout": "20ms",
+  "features": [
+    "32 interrupt IDs: 0..7 software-generated (SGIR), 8..31 the peripheral lines `irq_in[23:0]` (synchronous to PCLK), each level or rising-edge (CFG).",
+    "Per ID: enable, pending, active, a 4-bit priority (0 highest) and a target CPU mask; NCPU (default 2) CPU interfaces, each with an enable and a priority mask.",
+    "Each CPU is signalled (`irq_out[c]`) with its highest-priority pending ID (lowest ID on a tie) when it is below the priority mask and below the running priority: a higher-priority ID preempts.",
+    "Acknowledge by reading C<c>_IAR (1023 when nothing is signalled), end of interrupt by writing the ID to C<c>_EOIR; a wrong EOI raises the EOI_ERR interrupt and changes nothing.",
+    "A level ID still asserted at its EOI is pending again at once; an edge in the clock of its acknowledge is kept."
+  ],
+  "regs": [
+    {
+      "name": "CORE",
+      "kind": "bus",
+      "wen": "wen",
+      "waddr": "waddr",
+      "wdata": "wdata",
+      "ren": "ren",
+      "raddr": "raddr",
+      "rdata": "rdata",
+      "words": [
+        {
+          "name": "CTRL",
+          "w": 0,
+          "r": 0,
+          "desc": "[0] distributor enable"
+        },
+        {
+          "name": "TYPE",
+          "r": 1,
+          "desc": "{[15:12] priority bits = 4, [11:8] NCPU, [7:0] interrupt IDs = 32}"
+        },
+        {
+          "name": "ISENABLE",
+          "w": 2,
+          "r": 2,
+          "desc": "write 1s: enable those IDs; read: enables"
+        },
+        {
+          "name": "ICENABLE",
+          "w": 3,
+          "r": 3,
+          "desc": "write 1s: disable those IDs; read: enables"
+        },
+        {
+          "name": "ISPEND",
+          "w": 4,
+          "r": 4,
+          "desc": "write 1s: set those pending latches; read: pending (latch, or level line high)"
+        },
+        {
+          "name": "ICPEND",
+          "w": 5,
+          "r": 5,
+          "desc": "write 1s: clear those pending latches; read: pending"
+        },
+        {
+          "name": "ACTIVE",
+          "r": 6,
+          "desc": "active IDs (acknowledged, no EOI yet)"
+        },
+        {
+          "name": "CFG",
+          "w": 7,
+          "r": 7,
+          "desc": "per ID: 1 rising edge, 0 level; IDs 0..7 (SGIs) read 1 and cannot be changed"
+        },
+        {
+          "name": "PRIO0",
+          "w": 8,
+          "r": 8,
+          "desc": "priorities of IDs 0..3: byte j, bits [7:4] (0 highest); bits [3:0] read 0"
+        },
+        {
+          "name": "PRIO1",
+          "w": 9,
+          "r": 9,
+          "desc": "priorities of IDs 4..7: byte j, bits [7:4] (0 highest); bits [3:0] read 0"
+        },
+        {
+          "name": "PRIO2",
+          "w": 10,
+          "r": 10,
+          "desc": "priorities of IDs 8..11: byte j, bits [7:4] (0 highest); bits [3:0] read 0"
+        },
+        {
+          "name": "PRIO3",
+          "w": 11,
+          "r": 11,
+          "desc": "priorities of IDs 12..15: byte j, bits [7:4] (0 highest); bits [3:0] read 0"
+        },
+        {
+          "name": "PRIO4",
+          "w": 12,
+          "r": 12,
+          "desc": "priorities of IDs 16..19: byte j, bits [7:4] (0 highest); bits [3:0] read 0"
+        },
+        {
+          "name": "PRIO5",
+          "w": 13,
+          "r": 13,
+          "desc": "priorities of IDs 20..23: byte j, bits [7:4] (0 highest); bits [3:0] read 0"
+        },
+        {
+          "name": "PRIO6",
+          "w": 14,
+          "r": 14,
+          "desc": "priorities of IDs 24..27: byte j, bits [7:4] (0 highest); bits [3:0] read 0"
+        },
+        {
+          "name": "PRIO7",
+          "w": 15,
+          "r": 15,
+          "desc": "priorities of IDs 28..31: byte j, bits [7:4] (0 highest); bits [3:0] read 0"
+        },
+        {
+          "name": "TARGET0",
+          "w": 16,
+          "r": 16,
+          "desc": "target CPUs of IDs 0..3: byte j, bits [NCPU-1:0]"
+        },
+        {
+          "name": "TARGET1",
+          "w": 17,
+          "r": 17,
+          "desc": "target CPUs of IDs 4..7: byte j, bits [NCPU-1:0]"
+        },
+        {
+          "name": "TARGET2",
+          "w": 18,
+          "r": 18,
+          "desc": "target CPUs of IDs 8..11: byte j, bits [NCPU-1:0]"
+        },
+        {
+          "name": "TARGET3",
+          "w": 19,
+          "r": 19,
+          "desc": "target CPUs of IDs 12..15: byte j, bits [NCPU-1:0]"
+        },
+        {
+          "name": "TARGET4",
+          "w": 20,
+          "r": 20,
+          "desc": "target CPUs of IDs 16..19: byte j, bits [NCPU-1:0]"
+        },
+        {
+          "name": "TARGET5",
+          "w": 21,
+          "r": 21,
+          "desc": "target CPUs of IDs 20..23: byte j, bits [NCPU-1:0]"
+        },
+        {
+          "name": "TARGET6",
+          "w": 22,
+          "r": 22,
+          "desc": "target CPUs of IDs 24..27: byte j, bits [NCPU-1:0]"
+        },
+        {
+          "name": "TARGET7",
+          "w": 23,
+          "r": 23,
+          "desc": "target CPUs of IDs 28..31: byte j, bits [NCPU-1:0]"
+        },
+        {
+          "name": "SGIR",
+          "w": 24,
+          "desc": "write: SGI [2:0] becomes pending with target list [23:16] (replaces its TARGET byte)"
+        },
+        {
+          "name": "C0_CTRL",
+          "w": 32,
+          "r": 32,
+          "desc": "CPU 0 interface: [0] enable"
+        },
+        {
+          "name": "C0_PMR",
+          "w": 33,
+          "r": 33,
+          "desc": "CPU 0 priority mask [7:4]: only priorities below it are signalled"
+        },
+        {
+          "name": "C0_IAR",
+          "r": 34,
+          "desc": "CPU 0 acknowledge: read returns the signalled ID and makes it active (1023: none, no effect)"
+        },
+        {
+          "name": "C0_EOIR",
+          "w": 35,
+          "desc": "CPU 0 end of interrupt: write [9:0] an ID it acknowledged; anything else raises EOI_ERR"
+        },
+        {
+          "name": "C0_RPR",
+          "r": 36,
+          "desc": "CPU 0 running priority {prio, 4'h0} (0xFF: no active ID)"
+        },
+        {
+          "name": "C0_HPPIR",
+          "r": 37,
+          "desc": "CPU 0 highest pending ID that targets it, enabled and not active (1023: none); no side effect"
+        },
+        {
+          "name": "C1_CTRL",
+          "w": 40,
+          "r": 40,
+          "desc": "CPU 1 interface: [0] enable"
+        },
+        {
+          "name": "C1_PMR",
+          "w": 41,
+          "r": 41,
+          "desc": "CPU 1 priority mask [7:4]: only priorities below it are signalled"
+        },
+        {
+          "name": "C1_IAR",
+          "r": 42,
+          "desc": "CPU 1 acknowledge: read returns the signalled ID and makes it active (1023: none, no effect)"
+        },
+        {
+          "name": "C1_EOIR",
+          "w": 43,
+          "desc": "CPU 1 end of interrupt: write [9:0] an ID it acknowledged; anything else raises EOI_ERR"
+        },
+        {
+          "name": "C1_RPR",
+          "r": 44,
+          "desc": "CPU 1 running priority {prio, 4'h0} (0xFF: no active ID)"
+        },
+        {
+          "name": "C1_HPPIR",
+          "r": 45,
+          "desc": "CPU 1 highest pending ID that targets it, enabled and not active (1023: none); no side effect"
+        }
+      ]
+    }
+  ],
+  "irqs": [
+    {
+      "name": "EOI_ERR",
+      "port": "eoi_err",
+      "desc": "an EOIR write of an ID that is not active, was acknowledged by the other CPU, or is out of range"
+    }
+  ],
+  "notes": [
+    "`irq_in` and `irq_out` pass through as wrapper pins: irq_out[c] goes to CPU c, irq_in are the peripheral interrupt lines (synchronize asynchronous sources first).",
+    "The register model follows the GICv2 programmers' model in spirit (distributor enable / set-enable / clear-enable / set-pending / clear-pending / active / config / priority / targets / SGI register; CPU interface control, priority mask, acknowledge, EOI, running priority, highest pending), with a compact word layout. It is not register compatible with any Arm GIC and has no security groups, binary point or banked per-CPU IDs.",
+    "Registers of the CPU interfaces past NCPU read 0; reserved words read 0 and ignore writes. Core registers take whole-word writes only (PSTRB != 4'hF: dropped with PSLVERR)."
+  ],
+  "sequence": [
+    "Set PRIO*, TARGET* and CFG for the IDs in use, then ISENABLE.",
+    "Set C<c>_PMR (0xF0 lets priorities 0..14 through) and C<c>_CTRL = 1 for each CPU, then CTRL = 1.",
+    "On irq_out[c]: read C<c>_IAR; 1023 means nothing to do (spurious); otherwise service the ID and write it to C<c>_EOIR.",
+    "Software interrupt: write SGIR with the SGI ID in [2:0] and the target CPUs in [23:16]."
+  ],
+  "verification": [
+    "Core TB (tb/Interrupt_Controller_tb.sv): a reference model of the distributor and both CPU interfaces checks every register read, irq_out and eoi_err every clock; directed level / edge / SGI / tie / mask / preemption / nesting / invalid-EOI cases, every ID taken by each CPU at every priority, then 15000 random accesses on random lines.",
+    "Checker tb/cov/Interrupt_Controller_sva.sv: recomputes the highest pending ID, running priority and signal condition per CPU from the core state and checks irq_out, IAR / HPPIR / RPR reads, the IDs that become active or inactive, the pending latch update, eoi_err and the reset state; coverage of acknowledges per CPU, priority, source kind and preemption, the reasons for a spurious read and the kinds of EOI."
+  ]
+}
