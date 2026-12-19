@@ -1,0 +1,213 @@
+{
+  "title": "CoreSight-style cross-trigger interface: 8 trigger inputs and outputs, 4 broadcast channels, software channel events, channel gate and handshake outputs",
+  "code": "0x4354",
+  "version": "1.0",
+  "tb_clk_ns": 10,
+  "features": [
+    "NTRIG (8) trigger inputs and outputs of one debug domain (halt, restart, trace start / stop, PMU overflow, ...) and NCH (4) broadcast channels to a channel matrix (`ch_in` / `ch_out`).",
+    "INEN maps each trigger input to channels, OUTEN maps channels to each trigger output; software raises channels with APPSET / APPCLEAR (levels) and APPPULSE (one clock).",
+    "GATE masks which local events leave on `ch_out`; channel inputs from the matrix fire trigger outputs too.",
+    "Per trigger output, HSK selects pulse (follows the channels) or handshake (latched until INTACK; the IRQ TRIG is set while one is latched)."
+  ],
+  "regs": [
+    {
+      "name": "CORE",
+      "kind": "bus",
+      "wen": "wen",
+      "waddr": "waddr",
+      "wdata": "wdata",
+      "raddr": "raddr",
+      "rdata": "rdata",
+      "words": [
+        {
+          "name": "CTRL",
+          "w": 0,
+          "r": 0,
+          "desc": "[0] enable: 0 holds trig_out and ch_out at 0 (latched outputs clear)"
+        },
+        {
+          "name": "INTACK",
+          "w": 1,
+          "desc": "write 1s: release those latched (handshake) trigger outputs"
+        },
+        {
+          "name": "APPSET",
+          "w": 2,
+          "r": 2,
+          "desc": "write 1s: raise those channels (software level); read: software levels"
+        },
+        {
+          "name": "APPCLEAR",
+          "w": 3,
+          "r": 3,
+          "desc": "write 1s: drop those software channel levels; read: software levels"
+        },
+        {
+          "name": "APPPULSE",
+          "w": 4,
+          "desc": "write 1s: a one-clock event on those channels"
+        },
+        {
+          "name": "TRIGINSTATUS",
+          "r": 5,
+          "desc": "trigger inputs, registered"
+        },
+        {
+          "name": "TRIGOUTSTATUS",
+          "r": 6,
+          "desc": "trigger outputs"
+        },
+        {
+          "name": "CHINSTATUS",
+          "r": 7,
+          "desc": "channel inputs from the matrix, registered"
+        },
+        {
+          "name": "CHOUTSTATUS",
+          "r": 8,
+          "desc": "channel outputs to the matrix"
+        },
+        {
+          "name": "GATE",
+          "w": 9,
+          "r": 9,
+          "desc": "[NCH-1:0] 1 lets local events out on ch_out (reset all 1)"
+        },
+        {
+          "name": "HSK",
+          "w": 10,
+          "r": 10,
+          "desc": "[NTRIG-1:0] 1: trigger output latched until INTACK; 0: follows its channels"
+        },
+        {
+          "name": "DEVID_TRIG",
+          "r": 11,
+          "desc": "NTRIG (trigger inputs and outputs)"
+        },
+        {
+          "name": "DEVID_CH",
+          "r": 12,
+          "desc": "NCH (channels)"
+        },
+        {
+          "name": "INEN0",
+          "w": 16,
+          "r": 16,
+          "desc": "[NCH-1:0] channels driven by trigger input 0"
+        },
+        {
+          "name": "INEN1",
+          "w": 17,
+          "r": 17,
+          "desc": "[NCH-1:0] channels driven by trigger input 1"
+        },
+        {
+          "name": "INEN2",
+          "w": 18,
+          "r": 18,
+          "desc": "[NCH-1:0] channels driven by trigger input 2"
+        },
+        {
+          "name": "INEN3",
+          "w": 19,
+          "r": 19,
+          "desc": "[NCH-1:0] channels driven by trigger input 3"
+        },
+        {
+          "name": "INEN4",
+          "w": 20,
+          "r": 20,
+          "desc": "[NCH-1:0] channels driven by trigger input 4"
+        },
+        {
+          "name": "INEN5",
+          "w": 21,
+          "r": 21,
+          "desc": "[NCH-1:0] channels driven by trigger input 5"
+        },
+        {
+          "name": "INEN6",
+          "w": 22,
+          "r": 22,
+          "desc": "[NCH-1:0] channels driven by trigger input 6"
+        },
+        {
+          "name": "INEN7",
+          "w": 23,
+          "r": 23,
+          "desc": "[NCH-1:0] channels driven by trigger input 7"
+        },
+        {
+          "name": "OUTEN0",
+          "w": 24,
+          "r": 24,
+          "desc": "[NCH-1:0] channels that fire trigger output 0"
+        },
+        {
+          "name": "OUTEN1",
+          "w": 25,
+          "r": 25,
+          "desc": "[NCH-1:0] channels that fire trigger output 1"
+        },
+        {
+          "name": "OUTEN2",
+          "w": 26,
+          "r": 26,
+          "desc": "[NCH-1:0] channels that fire trigger output 2"
+        },
+        {
+          "name": "OUTEN3",
+          "w": 27,
+          "r": 27,
+          "desc": "[NCH-1:0] channels that fire trigger output 3"
+        },
+        {
+          "name": "OUTEN4",
+          "w": 28,
+          "r": 28,
+          "desc": "[NCH-1:0] channels that fire trigger output 4"
+        },
+        {
+          "name": "OUTEN5",
+          "w": 29,
+          "r": 29,
+          "desc": "[NCH-1:0] channels that fire trigger output 5"
+        },
+        {
+          "name": "OUTEN6",
+          "w": 30,
+          "r": 30,
+          "desc": "[NCH-1:0] channels that fire trigger output 6"
+        },
+        {
+          "name": "OUTEN7",
+          "w": 31,
+          "r": 31,
+          "desc": "[NCH-1:0] channels that fire trigger output 7"
+        }
+      ]
+    }
+  ],
+  "irqs": [
+    {
+      "name": "TRIG",
+      "port": "irq_trig",
+      "desc": "a handshake trigger output is latched (until INTACK)"
+    }
+  ],
+  "notes": [
+    "`trig_in`, `trig_out`, `ch_in` and `ch_out` pass through as wrapper pins; all are synchronous to PCLK (synchronize asynchronous sources first).",
+    "The register set follows the CoreSight CTI programmers' model in spirit (CTICONTROL, CTIINTACK, CTIAPPSET / CLEAR / PULSE, CTIINEN / CTIOUTEN, CTIGATE, status registers) with a compact layout; it is not register compatible with Arm's CTI and has no lock, claim, authentication or integration registers.",
+    "Core registers take whole-word writes only (PSTRB != 4'hF: dropped with PSLVERR)."
+  ],
+  "sequence": [
+    "Program INEN / OUTEN for the triggers in use and HSK for outputs that need a handshake (for example a CPU halt request).",
+    "Set CTRL = 1. Connect ch_in / ch_out of every cross-trigger interface through a channel matrix (an OR of all ch_out per channel).",
+    "On TRIG (or polling TRIGOUTSTATUS): handle the trigger, then write its bit to INTACK.",
+    "Software trigger: APPPULSE (one event) or APPSET / APPCLEAR (a held level) on a channel."
+  ],
+  "verification": [
+    "Core TB (tb/Cross_Trigger_tb.sv): a reference model checks every register read and trig_out / ch_out / irq_trig every clock; each trigger input through each channel to each output, gating, matrix inputs, software levels and pulses, handshake and INTACK (also against a held channel), disable while latched, reset; then 16000 random operations.",
+    "Checker tb/cov/Cross_Trigger_sva.sv: rebuilds the channel events and trigger outputs from the registers and checks ch_out, trig_out, irq_trig, the input registers, register writes and status reads; coverage of every channel source, gating, every trigger output in both modes and the kinds of INTACK."
+  ]
+}
