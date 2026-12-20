@@ -1,0 +1,8 @@
+# Trace_Buffer synthesis script -- Yosys (open-source flow)
+read_verilog -sv ../rtl/Trace_Buffer_top.sv 
+hierarchy -check -top Trace_Buffer_top
+proc; opt; fsm; opt
+techmap; opt
+stat
+write_json Trace_Buffer_top.json
+write_verilog Trace_Buffer_top_netlist.v

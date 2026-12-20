@@ -1,0 +1,1 @@
+TOGGLE \.atready:1->0 # pass-through of the core atready, tied to 1: the buffer never back-pressures the trace bus

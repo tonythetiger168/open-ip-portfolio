@@ -1,0 +1,8 @@
+# Cross_Trigger synthesis script -- Yosys (open-source flow)
+read_verilog -sv ../rtl/Cross_Trigger_top.sv 
+hierarchy -check -top Cross_Trigger_top
+proc; opt; fsm; opt
+techmap; opt
+stat
+write_json Cross_Trigger_top.json
+write_verilog Cross_Trigger_top_netlist.v

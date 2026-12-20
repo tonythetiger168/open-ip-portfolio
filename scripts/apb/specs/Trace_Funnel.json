@@ -1,0 +1,82 @@
+{
+  "title": "CoreSight-style ATB trace funnel: 4 ATB slave ports merged into one ATB master port, per-port enable and priority, hold time and flush propagation",
+  "code": "0x5446",
+  "version": "1.0",
+  "tb_clk_ns": 10,
+  "features": [
+    "Four ATB slave ports (32-bit `atdata`, 7-bit `atid`, `atbytes`) merged into one ATB master port; a combinational mux, no buffering.",
+    "Per-port enable and 3-bit priority (0 highest, lowest port number on a tie); the granted port keeps the master port for up to HOLD_TIME + 1 beats while it has data.",
+    "A beat offered on the master port and not yet accepted is never withdrawn: grant and payload hold until `m_atready`, even if its port is disabled meanwhile.",
+    "Flush: `m_afvalid` raises `s_afvalid` on every enabled port; `m_afready` answers once all of them have answered; the FLUSH_DONE interrupt marks completion."
+  ],
+  "regs": [
+    {
+      "name": "CTRL",
+      "kind": "rw",
+      "desc": "Port enables and hold time",
+      "fields": [
+        {
+          "port": "port_en",
+          "reset": "0",
+          "desc": "1 enables slave port i (bit i)"
+        },
+        {
+          "port": "hold_time",
+          "reset": "3",
+          "desc": "a granted port keeps the master port for up to hold_time + 1 beats while it has data"
+        }
+      ]
+    },
+    {
+      "name": "PRIORITY",
+      "kind": "rw",
+      "desc": "Port priorities",
+      "fields": [
+        {
+          "port": "port_pri",
+          "reset": "0",
+          "desc": "3 bits per port (port i in bits [3i+2:3i]); 0 is the highest; ties go to the lower port"
+        }
+      ]
+    },
+    {
+      "name": "STATUS",
+      "kind": "ro",
+      "desc": "Arbiter and flush state",
+      "fields": [
+        {
+          "port": "grant",
+          "desc": "port that holds the master port"
+        },
+        {
+          "port": "busy",
+          "desc": "a beat is offered on the master port"
+        },
+        {
+          "port": "flushing",
+          "desc": "a flush is in progress"
+        }
+      ]
+    }
+  ],
+  "irqs": [
+    {
+      "name": "FLUSH_DONE",
+      "port": "flush_done",
+      "desc": "a flush completed (m_afready)"
+    }
+  ],
+  "notes": [
+    "Every ATB pin of the slave ports (`s_*`, port i in bits [i*W +: W]) and of the master port (`m_*`) passes through unchanged; they run on PCLK.",
+    "This is an ATB funnel in the style of Arm's CoreSight funnel (enable per port, priority, hold time, flush). It is not register compatible: no lock, claim, authentication or integration registers, and no ATB syncreq / atwakeup."
+  ],
+  "sequence": [
+    "Write PRIORITY (lowest value first) and CTRL with the ports to enable and the hold time.",
+    "To drain trace before reading a trace buffer: have the sink raise m_afvalid; FLUSH_DONE (or STATUS.flushing = 0) marks completion.",
+    "Disable a port only when its source is idle, or accept that a beat already offered still goes out."
+  ],
+  "verification": [
+    "Core TB (tb/Trace_Funnel_tb.sv): four random ATB sources and a sink with random back-pressure; a reference model of the arbiter and flush predicts grant, m_atvalid, s_atready, s_afvalid and m_afready every clock, and a scoreboard checks every source's stream arrives in order; every priority order at hold times 0 and 15, disabled ports, disable while stalled, flushes answered in any order, reset, then 40 random configurations.",
+    "Checker tb/cov/Trace_Funnel_sva.sv: its own tenure counter decides the arbitration points; checks best-port grants, the hold limit, stall hold, the payload mux, one-hot s_atready and the flush handshake; coverage of why each port holds the master port, hold-limit tenure ends per hold time, stall lengths and flush cases."
+  ]
+}

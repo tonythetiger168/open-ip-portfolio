@@ -4,8 +4,8 @@
 
 > 可建置的 [APB 平台子系統基準](docs/design/platform_slice_baseline.md) 與 [source/config pins](integration/platform/baseline.json) 已提供；它不是產品 SoC top，完整三產品 elaboration 與六類 coverage closure 仍 BLOCKED。
 
-Open-source SystemVerilog protocol IP portfolio (Apache-2.0) — **150 IPs**
-(143 protocol IPs and 11 host-controller, DMA and AXI IPs), each with a synthesizable RTL core, an APB4 register wrapper, self-checking
+Open-source SystemVerilog protocol IP portfolio (Apache-2.0) — **155 IPs**
+(148 protocol IPs and 11 host-controller, DMA and AXI IPs), each with a synthesizable RTL core, an APB4 register wrapper, self-checking
 testbenches for both, a coverage checker (reference model, SVA and functional
 coverage), and open-toolchain build flows (Icarus Verilog simulation, Yosys
 synthesis, Verilator coverage).
@@ -44,9 +44,9 @@ gen_framework.py         original v1 generator (frozen: out of sync with rtl/ an
 setup_tools.sh           installs yosys and iverilog 13.0 if missing
 ```
 
-## IP catalog (154)
+## IP catalog (159)
 
-### AMBA & ARM interconnect (16)
+### AMBA & ARM interconnect (21)
 
 | Protocol | Build | Standalone package |
 |---|---|---|
@@ -66,6 +66,15 @@ setup_tools.sh           installs yosys and iverilog 13.0 if missing
 | CCIX (Cache Coherent Interconnect) | `make -f Makefile.CCIX_Cache_Coherent_Interconnect sim` | [open_ip_CCIX_Cache_Coherent_Interconnect.zip](releases/open_ip_CCIX_Cache_Coherent_Interconnect.zip) |
 | CHI | `make -f Makefile.CHI sim` | [open_ip_CHI.zip](releases/open_ip_CHI.zip) |
 | CXS (CCIX Stream Interface) | `make -f Makefile.CXS_CCIX_Stream_Interface sim` | [open_ip_CXS_CCIX_Stream_Interface.zip](releases/open_ip_CXS_CCIX_Stream_Interface.zip) |
+| AXI4 Crossbar (2x2 interconnect, address map, DECERR) | `make -f Makefile.AXI4_Crossbar sim` | — |
+| Cross-trigger interface (CoreSight-style CTI) | `make -f Makefile.Cross_Trigger sim` | — |
+| Interrupt controller (GIC-style) | `make -f Makefile.Interrupt_Controller sim` | — |
+| Trace buffer (CoreSight-style ETB) | `make -f Makefile.Trace_Buffer sim` | — |
+| Trace funnel (CoreSight-style ATB funnel) | `make -f Makefile.Trace_Funnel sim` | — |
+
+The interrupt controller, cross-trigger, trace funnel and trace buffer are independent
+implementations in the style of Arm's GIC and CoreSight components: not Arm IP, not register
+compatible, and they use no Arm product names. Standalone packages for these five are not built yet.
 
 ### USB (9)
 
@@ -304,7 +313,7 @@ commercial license, pricing or an evaluation package, contact:
 
 ## Design organization: cores vs. variants
 
-The protocol catalog has **143 entries, each with its own RTL core** in
+The protocol catalog has **148 entries, each with its own RTL core** in
 `rtl/<P>_top.sv`. Up to v2.5.1, 29 entries were byte-level renamed copies of
 5 shared templates (CHI, UART, CAN, the 2-wire serial shifter and the frame
 echo template). All of them have since been rewritten as implementations of
@@ -375,12 +384,12 @@ make -f Makefile.I2C apb        # -> TEST PASSED: I2C_apb
 # pin-level functional test, where tb/func has one (the TB plays the device)
 make -f Makefile.DDR4 func      # -> TEST PASSED: DDR4_func
 
-# full regression (what CI runs): sim + syn + apb (+ func) for all 150 IPs, in parallel (~50 min on 4 cores)
+# full regression (what CI runs): sim + syn + apb (+ func) for all 155 IPs, in parallel (~50 min on 4 cores)
 bash scripts/ci_regression.sh   # logs in work/ci_*.log
 
 # strict IEEE 1800 elaboration of every IP's RTL with slang (CI gate; iverilog accepts
 # some illegal code, e.g. a net used above its declaration)
-python3 scripts/lint/strict_elab.py   # -> strict elaboration: 150/150 IPs clean
+python3 scripts/lint/strict_elab.py   # -> strict elaboration: 155/155 IPs clean
 
 # strict Yosys gate (CI): every core and APB wrapper script must synthesize to gates
 # (full synth + ABC) with no latches, no multiple / missing drivers, no comb loops
@@ -409,8 +418,8 @@ or as a terminal chat on the Claude API (`python3 agent/chat.py`).
 - **Five-metric closure (Verilator 5.052):** every IP's testbench reaches
   100% line, toggle, FSM, SVA and functional coverage, and so does every
   IP's APB4 register wrapper (`rtl/<P>_apb.sv`, register map in
-  `docs/ip/<P>.md`): 150 cores and 149 wrappers (SCM_SSD has none),
-  307/307 closed. Constant AXI fields of the AXI4 managers are excluded with
+  `docs/ip/<P>.md`): 155 cores and 154 wrappers (SCM_SSD has none),
+  317/317 closed. Constant AXI fields of the AXI4 managers are excluded with
   a reason in `scripts/cov/exclude/<P>_apb.txt`. Results,
   exclusions and how to run: [docs/COVERAGE_CLOSURE.md](docs/COVERAGE_CLOSURE.md).
   CI runs both: `.github/workflows/regression.yml` (iverilog / yosys

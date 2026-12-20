@@ -13,7 +13,7 @@ core TB and every assertion of its checker, with the spec section that defines i
 `python3 scripts/spec/gen_spec.py --check` (run in CI) fails when a port, parameter,
 assertion or TB message is not covered.
 
-Progress: 147 of 150 IPs.
+Progress: 152 of 155 IPs.
 
 | IP |
 |---|
@@ -29,6 +29,7 @@ Progress: 147 of 150 IPs.
 | [AVSBus__Adaptive_Voltage_Scaling_](AVSBus__Adaptive_Voltage_Scaling_.md) |
 | [AXI](AXI.md) |
 | [AXI4](AXI4.md) |
+| [AXI4_Crossbar](AXI4_Crossbar.md) |
 | [AXI4_Lite](AXI4_Lite.md) |
 | [AXI_Stream](AXI_Stream.md) |
 | [Avalon_MM](Avalon_MM.md) |
@@ -44,6 +45,7 @@ Progress: 147 of 150 IPs.
 | [CXL](CXL.md) |
 | [CXS_CCIX_Stream_Interface](CXS_CCIX_Stream_Interface.md) |
 | [C_PHY](C_PHY.md) |
+| [Cross_Trigger](Cross_Trigger.md) |
 | [Crypto_DMA](Crypto_DMA.md) |
 | [Crypto___Security_Engine](Crypto___Security_Engine.md) |
 | [DDR](DDR.md) |
@@ -87,6 +89,7 @@ Progress: 147 of 150 IPs.
 | [I3C](I3C.md) |
 | [IO_LINK](IO_LINK.md) |
 | [Interlaken_v1_2](Interlaken_v1_2.md) |
+| [Interrupt_Controller](Interrupt_Controller.md) |
 | [JESD204C](JESD204C.md) |
 | [JTAG](JTAG.md) |
 | [LIN](LIN.md) |
@@ -141,6 +144,8 @@ Progress: 147 of 150 IPs.
 | [TRNG](TRNG.md) |
 | [TileLink__TL_UL_TL_C_](TileLink__TL_UL_TL_C_.md) |
 | [Toggle_Mode_NAND](Toggle_Mode_NAND.md) |
+| [Trace_Buffer](Trace_Buffer.md) |
+| [Trace_Funnel](Trace_Funnel.md) |
 | [UALink](UALink.md) |
 | [UART](UART.md) |
 | [UCIe](UCIe.md) |
