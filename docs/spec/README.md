@@ -13,7 +13,7 @@ core TB and every assertion of its checker, with the spec section that defines i
 `python3 scripts/spec/gen_spec.py --check` (run in CI) fails when a port, parameter,
 assertion or TB message is not covered.
 
-Progress: 151 of 154 IPs.
+Progress: 152 of 155 IPs.
 
 | IP |
 |---|
@@ -29,6 +29,7 @@ Progress: 151 of 154 IPs.
 | [AVSBus__Adaptive_Voltage_Scaling_](AVSBus__Adaptive_Voltage_Scaling_.md) |
 | [AXI](AXI.md) |
 | [AXI4](AXI4.md) |
+| [AXI4_Crossbar](AXI4_Crossbar.md) |
 | [AXI4_Lite](AXI4_Lite.md) |
 | [AXI_Stream](AXI_Stream.md) |
 | [Avalon_MM](Avalon_MM.md) |

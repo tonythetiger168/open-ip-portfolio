@@ -1,0 +1,59 @@
+{
+  "title": "AXI4 crossbar interconnect: 2 managers x 2 subordinates, programmable address map, round-robin arbitration and a built-in decode-error subordinate",
+  "code": "0x5843",
+  "version": "1.0",
+  "tb_clk_ns": 10,
+  "features": [
+    "Two AXI4 subordinate ports (s_*, one per manager) and two AXI4 manager ports (m_*, one per subordinate), 32-bit address and data, 4-bit IDs widened to {manager, ID} on the m side to route B and R back.",
+    "Address map in registers: an address goes to the lowest subordinate s with MAP_EN[s] and ((addr ^ MAP_BASE s) & MAP_MASK s) == 0; with no match to the built-in decode-error subordinate (B / R with DECERR, interrupt DECERR).",
+    "Per subordinate and channel a round-robin arbiter that keeps the grant while the AW / AR is stalled; W bursts follow the AW order per subordinate, and W may arrive before its AW.",
+    "Up to MAXOUT (4) writes and 4 reads outstanding per manager, all to one subordinate at a time, so each manager gets its responses in order without a reorder buffer."
+  ],
+  "regs": [
+    {
+      "name": "MAP_BASE",
+      "kind": "rw",
+      "desc": "Region base address per subordinate (MAP_BASE0: m port 0, MAP_BASE1: m port 1)",
+      "fields": [
+        {"port": "map_base", "reset": "0x8000000000000000", "desc": "base address; bits outside MAP_MASK are ignored"}
+      ]
+    },
+    {
+      "name": "MAP_MASK",
+      "kind": "rw",
+      "desc": "Region address mask per subordinate: the address bits compared with MAP_BASE",
+      "fields": [
+        {"port": "map_mask", "reset": "0x8000000080000000", "desc": "1 = compared bit"}
+      ]
+    },
+    {
+      "name": "MAP_EN",
+      "kind": "rw",
+      "desc": "Region enables",
+      "fields": [
+        {"port": "map_en", "reset": "3", "desc": "bit s enables the region of m port s"}
+      ]
+    }
+  ],
+  "irqs": [
+    {
+      "name": "DECERR",
+      "port": "dec_err",
+      "desc": "an AW or AR to an unmapped address was accepted (answered with DECERR)"
+    }
+  ],
+  "notes": [
+    "All s_* and m_* AXI4 channels pass through as wrapper pins and run on PCLK.",
+    "Reset map: addresses 0x0000_0000-0x7FFF_FFFF go to m port 0 and 0x8000_0000-0xFFFF_FFFF to m port 1.",
+    "Change the map only while the crossbar is idle: an outstanding burst is routed by the map at its AW / AR, but a later AW / AR of the same manager to another subordinate waits for the first one's responses.",
+    "AXI4 subset: no QoS, region, cache, prot, lock or user signals; no exclusive-access monitor (EXOKAY from a subordinate is passed through)."
+  ],
+  "sequence": [
+    "Write MAP_BASE0/1, MAP_MASK0/1 and MAP_EN while no transfer is in flight.",
+    "Set IRQ_ENABLE.DECERR to get an interrupt for accesses that hit no region."
+  ],
+  "verification": [
+    "Core TB (tb/AXI4_Crossbar_tb.sv): two managers with independent AW / W / AR processes and random gaps and ready, two memory subordinates with random latency and every RESP value, scoreboards per manager for B and R data, checks that every crossbar-driven channel holds VALID and payload while stalled; fixed, overlapping, disabled and random maps, unmapped accesses, bursts up to 256 beats, W before AW, and reset in flight.",
+    "Checker tb/cov/AXI4_Crossbar_sva.sv: its own address decode and per-manager outstanding counts check routing, the one-target rule, MAXOUT, W order per subordinate, ID routing of B / R and the decode-error responses; coverage of arbitration, map hits, burst lengths, W-before-AW and decode errors."
+  ]
+}
